@@ -50,13 +50,9 @@ static void control_ring_fragments(void)
     p9_ring_close(&rx);
     p9_ring_close(&tx);
 }
-#endif
-static void control_ring_session(void)
+static void control_ring_revision(uint16_t revision)
 {
-#if SOPHIA_CONTROL_RING
     unsigned mode;
-    final_slots_before_hangup();
-    control_ring_fragments();
     for (mode = 1; mode <= 5; mode++) {
         struct image_rig t;
         struct sophia_9p_ring server = {0};
@@ -64,7 +60,7 @@ static void control_ring_session(void)
             17,0,0,0,0,0,0,0,3,0,0,0,0,0,0,0,22,0,0,0,0,0,0,0,
             1,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0 };
         int pix, local, remote;
-        ring_start(&t, 1, 0);
+        ring_start_revision(&t, SOPHIA_SF_BAR, revision == SOPHIA_SFT_REVISION ? 2 : 1, 0, revision);
         t.r.p.control_mode = mode;
         pix = ring_ready(&t);
         ring_steps(&t, 10);
@@ -108,5 +104,14 @@ static void control_ring_session(void)
         ring_close(&t, pix);
         p9_ring_close(&server);
     }
+}
+#endif
+static void control_ring_session(void)
+{
+#if SOPHIA_CONTROL_RING
+    control_ring_fragments();
+    final_slots_before_hangup();
+    control_ring_revision(SOPHIA_SF_REVISION_OWNED_RING);
+    control_ring_revision(SOPHIA_SFT_REVISION);
 #endif
 }
