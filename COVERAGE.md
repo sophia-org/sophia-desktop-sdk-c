@@ -2,6 +2,9 @@
 
 ## Local observer transport trial, 2026-12-16
 
+On Linux with peer pidfds, the local transport test replaces the
+side socket after open. A valid Prepare must then fail before Offer.
+
 The namespace suite refuses substituted transport symlinks and detects
 an absent listener. The separate provision peer checks an authenticated
 snapshot read and grant revocation on both trial and socket hosts.
