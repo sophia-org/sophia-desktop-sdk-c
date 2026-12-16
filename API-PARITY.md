@@ -2,6 +2,12 @@
 
 ## Local observer transport trial, 2026-12-16
 
+The C setup driver can send the next discovery, barrier or confirmation
+request in the visit that queued it if no output was eligible on entry.
+It uses the ordinary bounded writer. An earlier write attempt, even one
+that blocked, leaves the new request for a later visit. Both SDKs retain
+the same wire order, peer checks, absolute deadline and retry rules.
+
 On an active observer ring, Rust's blocking wait services ready work
 directly and sleeps only on the notification socket. The C event loop
 already reports immediate work and waits for input for returned credit.

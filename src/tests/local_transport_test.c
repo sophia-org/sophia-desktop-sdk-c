@@ -31,6 +31,38 @@ static void packet(int sock, const unsigned char *data, size_t bytes, int file, 
 }
 
 #ifdef SO_PEERPIDFD
+static void discovery_output_budget(void)
+{
+    struct sophia_9p_client wire;
+    struct sophia_9p_local local = {0};
+    unsigned char storage[3 * 4096], bytes[128];
+    unsigned char walk[22] = {22, 0, 0, 0, 111, 0, 0, 1};
+    unsigned char open[24] = {24, 0, 0, 0, 13, 1};
+    int stream[2], side[2];
+    assert(!socketpair(AF_UNIX, SOCK_STREAM, 0, stream));
+    assert(!socketpair(AF_UNIX, SOCK_SEQPACKET, 0, side));
+    assert(!sophia_9p_init(&wire, stream[0], 4096, 1, 4, storage, sizeof storage));
+    wire.phase = 2;
+    assert(!sophia_9p_local_begin(&local, &wire, 1, side[0], 1));
+    assert(!sophia_9p_local_service(&local, 4096, 2));
+    assert(recv(stream[1], bytes, sizeof bytes, MSG_DONTWAIT) > 4 && bytes[4] == 110);
+    assert(write(stream[1], walk, sizeof walk) == sizeof walk);
+    assert(!sophia_9p_local_service(&local, 18, 3));
+    assert(!sophia_9p_local_service(&local, 4, 4));
+    /* The last four reply bytes allow only four outgoing bytes this turn. */
+    assert(recv(stream[1], bytes, sizeof bytes, MSG_DONTWAIT) == 4 && bytes[0] == 15);
+    assert(sophia_9p_wants_write(&wire));
+    assert(write(stream[1], open, sizeof open) == sizeof open);
+    assert(!sophia_9p_local_service(&local, 4096, 5));
+    /* Finishing Tlopen spent the output pass. Tread must remain queued. */
+    assert(recv(stream[1], bytes, sizeof bytes, MSG_DONTWAIT) == 11 && bytes[0] == 12);
+    assert(sophia_9p_wants_write(&wire));
+    sophia_9p_local_end(&local);
+    close(stream[0]);
+    close(stream[1]);
+    close(side[1]);
+}
+
 static void replaced_side_before_offer(const unsigned char *prepare)
 {
     struct sophia_9p_client wire;
@@ -80,6 +112,7 @@ int main(void)
     }
     fclose(data);
 #ifdef SO_PEERPIDFD
+    discovery_output_budget();
     replaced_side_before_offer(vectors[0]);
 #endif
     assert(x >= 0 && y >= 0 && !socketpair(AF_UNIX, SOCK_SEQPACKET, 0, side));

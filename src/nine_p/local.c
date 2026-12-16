@@ -222,17 +222,25 @@ static int progress(struct sophia_9p_local *s)
 
 int sophia_9p_local_service(struct sophia_9p_local *s, size_t budget, uint64_t now)
 {
-    int rc;
+    int rc, unused_output;
     if (!s || !s->wire || !budget) return SOPHIA_9P_ARGUMENT;
     if (s->deadline && (now >= s->deadline ||
         (s->phase >= SEND && !same_peer(s->wire->fd, s->side))))
         return failed(s, SOPHIA_9P_INVALID);
     if (s->wire->ring && p9_ring_hint(&s->queues, s->wire->fd))
         return failed(s, SOPHIA_9P_CLOSED);
+    unused_output = s->phase < SOCKET && !sophia_9p_wants_write(s->wire);
     rc = p9_service_visit(s->wire, budget, 1);
     if (!rc && s->phase < SOCKET) {
         rc = progress(s);
         if (rc == SOPHIA_9P_BUSY) return 0;
+        /* A read-only visit still owns its entire output budget. */
+        if (!rc && unused_output && s->phase != DECLINE && s->request.serial &&
+            s->wire->slots[s->request.slot].state == P9_QUEUED) {
+            if (s->wire->ring && p9_ring_hint(&s->queues, s->wire->fd))
+                return failed(s, SOPHIA_9P_CLOSED);
+            rc = p9_output(s->wire, budget, 1);
+        }
     }
     return rc ? failed(s, rc) : 0;
 }
