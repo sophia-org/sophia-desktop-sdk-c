@@ -11,12 +11,20 @@
  * presenter: expects only the generation 2 publication, checks its values
  * and keeps polling until idle EAGAIN or local expiry removes it, so the
  * host can settle its simulated target first.
- * It logs no text. */
+ * Optional SOPHIA_TEST_REPORTS names a fresh directory that orders two
+ * joined peers. The presenter creates an empty `ready` once its open
+ * succeeds and waits for `published` before its first poll. On its first
+ * valid generation 2 display it publishes `target` (by rename) as three u64
+ * little-endian words: the target ID for index 2, its grant and 2. The
+ * sender waits for `ready` before its first publication and creates an empty
+ * `published` after the generation 2 Rwrite. Without it nothing changes.
+ * It logs no text or path. */
 #define _POSIX_C_SOURCE 200809L
 #include "sophia_launch_auth.h"
 #include "sophia_namespace.h"
 #include "sophia_portal_notification.h"
 #include <errno.h>
+#include <fcntl.h>
 #include <poll.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -30,6 +38,7 @@ static struct sophia_notify_sender sender;
 static struct sophia_notify_presenter presenter;
 static const char *mode = "?", *step = "provision";
 static uint64_t deadline;
+static int reports = -1;
 
 static uint64_t now(void)
 {
@@ -75,6 +84,42 @@ static void presenter_settle(int fd)
             wait_io(fd, sophia_notify_presenter_wants_write(&presenter));
     }
 }
+/* Report files, only with SOPHIA_TEST_REPORTS. */
+static void report(const char *name, const void *bytes, size_t n)
+{
+    char temp[32];
+    int f;
+    if (reports < 0)
+        return;
+    /* Each peer writes its own temporary name, then renames it into place. */
+    snprintf(temp, sizeof temp, ".%s.tmp", name);
+    f = openat(reports, temp, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0644);
+    need(f >= 0);
+    need(!n || write(f, bytes, n) == (ssize_t)n);
+    need(!close(f) && !renameat(reports, temp, reports, name));
+}
+static void await_report(const char *name)
+{
+    if (reports < 0)
+        return;
+    while (faccessat(reports, name, F_OK, 0)) {
+        need(errno == ENOENT && now() < deadline);
+        poll(NULL, 0, 10);
+    }
+}
+static void report_target(const struct sophia_notify_notice *n, uint64_t grant)
+{
+    uint64_t words[3];
+    uint8_t bytes[24];
+    unsigned i, k;
+    words[0] = sophia_notify_target_id(n, 2);
+    words[1] = grant;
+    words[2] = 2;
+    for (i = 0; i < 3; i++)
+        for (k = 0; k < 8; k++)
+            bytes[8 * i + k] = (uint8_t)(words[i] >> (8 * k));
+    report("target", bytes, sizeof bytes);
+}
 static struct sophia_notify_text text(const char *s)
 {
     struct sophia_notify_text t = {(const uint8_t *)s, (uint16_t)strlen(s)};
@@ -100,6 +145,8 @@ static void send_notice(int fd, uint32_t root, uint64_t grant)
     if ((r = sophia_notify_sender_init(&sender, &role, root, grant, deadline, now())))
         fail(r);
     sender_settle(fd);
+    step = "await ready";
+    await_report("ready");
     step = "publish";
     if ((r = sophia_notify_publish(&sender, grant, 77, 1, &c, deadline, now())))
         fail(r);
@@ -110,6 +157,7 @@ static void send_notice(int fd, uint32_t root, uint64_t grant)
     if ((r = sophia_notify_publish(&sender, grant, 77, 2, &c, deadline, now())))
         fail(r);
     sender_settle(fd);
+    report("published", NULL, 0);
     step = "result";
     while (!sophia_notify_sender_result(&sender, &res)) {
         if (sophia_notify_sender_idle(&sender))
@@ -131,6 +179,9 @@ static void present_notice(int fd, uint32_t root, uint64_t grant)
     if ((r = sophia_notify_presenter_init(&presenter, &role, root, grant, deadline, now())))
         fail(r);
     presenter_settle(fd);
+    report("ready", NULL, 0);
+    step = "await published";
+    await_report("published");
     step = "display";
     for (;;) {
         if (sophia_notify_presenter_idle(&presenter)) {
@@ -153,6 +204,8 @@ static void present_notice(int fd, uint32_t root, uint64_t grant)
              equal(n->summary, "Ready") && equal(n->body, "untrusted") &&
              equal(n->labels[0], "Later") && equal(n->labels[1], "Show") &&
              (!seen || n->ticket == ticket) && sophia_notify_target_id(n, 2) == 8 * n->ticket + 2);
+        if (!seen)
+            report_target(n, grant);
         ticket = n->ticket;
         seen = 1;
         poll(NULL, 0, 20);
@@ -174,6 +227,10 @@ int main(int argc, char **argv)
     mode = argv[1];
     send = !strcmp(mode, "sender");
     deadline = now() + WAIT_MS;
+    if (getenv("SOPHIA_TEST_REPORTS") && *getenv("SOPHIA_TEST_REPORTS")) {
+        reports = open(getenv("SOPHIA_TEST_REPORTS"), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+        need(reports >= 0);
+    }
     alarm(WAIT_MS / 1000 + 1);
     need(a && b);
     root = sophia_ns_open(getenv(SOPHIA_NS_DIRECTORY_ENV), &names);
@@ -205,6 +262,8 @@ int main(int argc, char **argv)
     close(result.relay);
     close(directory);
     close(root);
+    if (reports >= 0)
+        close(reports);
     free(a);
     free(b);
     printf("notification_peer mode=%s status=pass\n", mode);
