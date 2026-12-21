@@ -85,33 +85,33 @@ descriptor count and alias rejection. Build `build/local_peer` to run
 against the inspection fixture in Sophia. The peer needs an admitted
 stream, bound side channel and event offset. The trial adds no listener.
 The host drives both peers through the same failure and backpressure
-cases listed in API-PARITY.md. The pressure and teardown fixtures reserve stderr for
+cases listed in [API parity](parity/api.md). The pressure and teardown fixtures reserve stderr for
 their synchronization socket. No production entry point uses that socket.
 
-The [ISB-only update](API-PARITY.md#isb-only-resource-apis-2026-10-18)
+The [ISB-only update](parity/api.md#isb-only-resource-apis-2026-10-18)
 supersedes historical shell/lock byte-upload coverage below. Current coverage
 includes local refusal without ticket spending, sealed-image adapters, native
 adoption, and independent C/Rust lock production-export presentation. Portal
 uploads are unchanged. Native/performance acceptance remains separate.
 
 Native launcher ISB adoption is available through `sophia_ns_adopt_image`,
-paired with Rust's `adopt_native_image`. The [API map](API-PARITY.md) records
+paired with Rust's `adopt_native_image`. The [API map](parity/api.md) records
 settled-offer custody, failure behavior and independent scripted coverage.
 Production client migration and export qualification remain separate gates.
 
 Mapped ISB construction is available through `sophia_ip_isb_create_bounded`
 and the hardened `sophia_ip_isb_create`, paired with Rust's `MappedIsb` /
-`create_mapped_isb`. The [mapped builder map](API-PARITY.md#mapped-isb-builder-2026-10-18)
+`create_mapped_isb`. The [mapped builder map](parity/api.md#mapped-isb-builder-2026-10-18)
 records bounds, seals, fork exclusion, ownership and `isb_mapped_test` coverage.
 No performance result is claimed.
 
 Shell r10 owned-ring producers (`sophia_owned_ring.h`, `sophia_ip_ring_*`,
 `sophia_ss_image_ring_*`) follow Sophia's signed `c2193fa4b` contract. The
-[owned-ring map](API-PARITY.md#shell-r10-owned-ring-2026-10-21) records custody,
+[owned-ring map](parity/api.md#shell-r10-owned-ring-2026-10-21) records custody,
 settlement, the shared corpus and scripted coverage. Production-export runs
 and client migration remain separate gates.
 
-The [launch operation map](LAUNCH-PARITY.md) compares C's caller-driven
+The [launch operation map](parity/launch.md) compares C's caller-driven
 authentication with Rust, including partial I/O, deadlines and relay ownership.
 
 ## Required boundary
@@ -139,15 +139,15 @@ original scope. An old missing-client statement is not the current inventory.
 
 | Surface | Current implementation and evidence |
 | --- | --- |
-| Generic 9P and namespace discovery | [Transport map](TRANSPORT-PARITY.md): bounded requests, metadata, discovery and secret cleanup. |
-| Launch authentication | [Launch map](LAUNCH-PARITY.md): caller-driven authentication, admitted-root handoff and relay reuse. |
-| Shell | [API map](API-PARITY.md) and [startup map](SHELL-STARTUP.md): all profiles, custody, content and native lifecycle; manual-control differences remain explicit. |
-| WM | [WM map](WM-PARITY.md): complete entry-point inventory, supplied-admission exchange and protected idle revocation. |
-| Output | [Output map](OUTPUT-PARITY.md): topology and proposals, paired export and protected revocation evidence. |
-| Lock | [Lock map](LOCK-PARITY.md): experimental session and uploads, paired export and protected revocation evidence. Contract acceptance remains pending. |
-| Administration | [Administrative map](ADMIN-PARITY.md): catalog, invocation, custody, status and explicit replacement; five paired production scenarios. |
-| Broker | [Broker map](BROKER-PARITY.md): discovery, retained requests, atomic responses, explicit retry and production export evidence. |
-| Portal | [Portal map](PORTAL-PARITY.md): requester transfers and recipient capture/frame operations; refused-End live-cancellation limit remains explicit. |
+| Generic 9P and namespace discovery | [Transport map](parity/transport.md): bounded requests, metadata, discovery and secret cleanup. |
+| Launch authentication | [Launch map](parity/launch.md): caller-driven authentication, admitted-root handoff and relay reuse. |
+| Shell | [API map](parity/api.md) and [startup map](guides/shell-startup.md): all profiles, custody, content and native lifecycle; manual-control differences remain explicit. |
+| WM | [WM map](parity/wm.md): complete entry-point inventory, supplied-admission exchange and protected idle revocation. |
+| Output | [Output map](parity/output.md): topology and proposals, paired export and protected revocation evidence. |
+| Lock | [Lock map](parity/lock.md): experimental session and uploads, paired export and protected revocation evidence. Contract acceptance remains pending. |
+| Administration | [Administrative map](parity/admin.md): catalog, invocation, custody, status and explicit replacement; five paired production scenarios. |
+| Broker | [Broker map](parity/broker.md): discovery, retained requests, atomic responses, explicit retry and production export evidence. |
+| Portal | [Portal map](parity/portal.md): requester transfers and recipient capture/frame operations; refused-End live-cancellation limit remains explicit. |
 
 `compatibility.json` now declares administrative file support. Lock support
 remains false there because its contract is still draft, despite the implemented
@@ -193,7 +193,7 @@ continues to describe implemented support until the relevant gates pass.
 
 ## Parity gate
 
-[API-PARITY.md](API-PARITY.md) maps the shell event-loop operations to the
+[API parity](parity/api.md) maps the shell event-loop operations to the
 native Rust SDK, with tests and remaining differences. Rust `1f33550` supplies
 borrowed-descriptor/readiness access, caller time, whole-call byte/syscall
 budgets and the same 4–256 ms backoff as C. C already provides these controls;
@@ -264,7 +264,7 @@ There is no ambient sibling SDK checkout in the build inputs.
 
 `sophia_shell_frames.h` covers the seven SFT records and explicit-r13
 submission receipts against the shared wire corpus and Rust implementation.
-See [API parity](API-PARITY.md#sft-passive-codec-parity-2026-11-04) for
+See [API parity](parity/api.md#sft-passive-codec-parity-2026-11-04) for
 ownership, refusal coverage and the still-open owning-session/producer gates.
 
 ## SFT typed transport
@@ -272,14 +272,14 @@ ownership, refusal coverage and the still-open owning-session/producer gates.
 Explicit r13 requests/events now pass through the owning file session's bounded
 queue and shared journal. Stream-credit ownership, embedded-image adapter
 reservation/settlement, real producers and production exports remain open;
-see [the paired checkpoint](API-PARITY.md#sft-typed-client-transport-2026-11-04).
+see [the paired checkpoint](parity/api.md#sft-typed-client-transport-2026-11-04).
 
 ## SFT owning stream control
 
 `sophia_shell_frame_stream.h` adds a fixed-size one-credit owner with queue
 admission, exact terminal correlation and complete close draining. The image
 source ownership join and actual producers are still pending;
-[paired contract](API-PARITY.md#sft-owning-stream-credit-2026-11-04).
+[paired contract](parity/api.md#sft-owning-stream-credit-2026-11-04).
 
 SFT source join: `shell_image_test` includes `frame_image_session.h`, covering
 r13/D4 registration, whole-frame source/queue/credit admission, exact refusal,
@@ -287,5 +287,5 @@ Prepared/status contradiction, two busy slots, slot release, wire refusal and
 unknown disconnect. Existing r9/r10 image and DMA tests remain in the same binary.
 No native or performance qualification is inferred.
 
-Independent observer provisioning is covered in [launch parity](LAUNCH-PARITY.md#independent-grants-december-16).
+Independent observer provisioning is covered in [launch parity](parity/launch.md#independent-grants-december-16).
 The protected peer runs separately under Sophia.

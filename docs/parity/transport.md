@@ -2,9 +2,9 @@
 
 ## Local observer transport trial, 2026-12-16
 
-The [local transport contract](spec/local-9p-transport-trial.md)
+The [local transport contract](../../spec/local-9p-transport-trial.md)
 uses a 72-byte binding and four fragments per direction per visit.
-[API parity](API-PARITY.md) describes descriptor custody and selection.
+[API parity](api.md) describes descriptor custody and selection.
 The existing shell image path retains its original limits.
 
 Operation map revision 1, 2026-10-17. The shared pins are

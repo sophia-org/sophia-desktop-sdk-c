@@ -18,7 +18,7 @@ descriptor for hangup even while idle and close the presenter on loss.
 Session alone settles an action, from its own activation and the edge's
 acknowledgement. The r10 Edge profile is unchanged. The C scripted tests
 pass, and Rust `3e6eb9e` passes seven scripted notification tests. Joined
-host runs are pending. API-PARITY.md lists the C cases.
+host runs are pending. [API parity](api.md) lists the C cases.
 
 ## File and URI handoff trial, 2026-12-19
 
@@ -36,7 +36,7 @@ displayed offer identity by value. Init refuses an unquiet or unattached
 wire before any I/O. The C scripted tests pass, and Rust `a8138ff` passes seven
 scripted handoff tests. Protected joined runs passed all six issuer modes
 three times each for C `9147560` and Rust `a8138ff` against Sophia
-`16ccdd9a2`. API-PARITY.md lists the
+`16ccdd9a2`. [API parity](api.md) lists the
 C cases.
 
 ## Policy provider trial, 2026-12-19
@@ -54,7 +54,7 @@ ends the connection.
 The provider shows namespace numbers, the direction and the operation. It
 treats the byte count as a hint. It never collects credentials. The C and
 Rust scripted tests pass. Joined runs against protected Session at Sophia
-`6ace2990e` passed for C `1066d2f` and Rust `28f72e0`. API-PARITY.md lists
+`6ace2990e` passed for C `1066d2f` and Rust `28f72e0`. [API parity](api.md) lists
 the C cases.
 
 ## Negotiated clipboard, 2026-12-18
