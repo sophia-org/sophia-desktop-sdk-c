@@ -96,6 +96,17 @@ struct sophia_sf_client {
     size_t ctl_used;
     uint8_t ctl_bytes[152];
     struct sophia_sf_operation ctl_op;
+    /* Optional status line (Sophia t257): read through the shared file
+     * reader into this buffer, the contract's 160-byte ceiling. */
+    uint8_t status_pending, status_bytes[160];
+};
+/* The server's one-line view of this connection when status was opened.
+ * available == 0: the server has no status file. The counts are occupancy
+ * (unacknowledged events readable by this connection), not remaining credit. */
+struct sophia_sf_status {
+    uint64_t epoch, selected_capabilities;
+    uint32_t journal_records, journal_bytes;
+    uint8_t available;
 };
 /* wire must be fresh and exclusively owned by this client until disposal.
  * The epoch is learned from api after attach. The caller supplies its offer.
@@ -171,4 +182,13 @@ int sophia_sf_client_ack_through(struct sophia_sf_client *, uint64_t sequence);
 int sophia_sf_client_object(struct sophia_sf_client *, uint16_t kind, uint64_t generation,
                             uint64_t qid);
 int sophia_sf_client_object_result(struct sophia_sf_client *, const struct sophia_sf_record **);
+/* Optional status on a negotiated client, read on the existing connection;
+ * it moves neither the event nor the acknowledgement cursor. request returns
+ * BUSY while a status read, an untaken result or an image discovery read
+ * holds the shared file reader. Service normally; take returns AGAIN until
+ * complete, then copies the result. A missing file gives available == 0. A
+ * malformed line, or one that disagrees with the negotiated epoch or
+ * capabilities, makes the client terminal. No automatic request. */
+int sophia_sf_client_request_status(struct sophia_sf_client *);
+int sophia_sf_client_take_status(struct sophia_sf_client *, struct sophia_sf_status *);
 #endif
