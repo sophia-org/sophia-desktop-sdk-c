@@ -70,6 +70,43 @@ static void an_older_server_reports_unavailable_and_stays_ready(void)
     assert(!take(&r, &s) && !s.available);
     rig_close(&r);
 }
+/* Only a walk that finds no such name is an older server. The same errno
+ * from open or read is a fault, and ends the session untaken. */
+static void enoent_after_walk_is_a_fault(void)
+{
+    unsigned stage;
+    for (stage = 0; stage < 2; stage++) {
+        struct rig r;
+        struct sophia_sf_status s;
+        char b[200];
+        unsigned i;
+        rig_ready(&r, &rig_config);
+        serve(&r, line(&r, b, sizeof(b), 1, 48));
+        if (stage)
+            r.p.status_read_error = ENOENT;
+        else
+            r.p.status_open_error = ENOENT;
+        assert(!sophia_ss_request_status(&r.s));
+        for (i = 0; i < 64 && sophia_ss_state(&r.s) == SOPHIA_SS_READY; i++)
+            rig_step(&r);
+        assert(sophia_ss_state(&r.s) != SOPHIA_SS_READY);
+        assert(sophia_ss_take_status(&r.s, &s) == SOPHIA_9P_INVALID);
+        rig_close(&r);
+    }
+}
+/* Dispatch alone refuses a bad line: nobody has to take it. */
+static void a_refused_line_is_terminal_without_a_take(void)
+{
+    struct rig r;
+    unsigned i;
+    rig_ready(&r, &rig_config);
+    serve(&r, "sophia-shell-status version=1 epoch=18 selected=0 journal_records=0 journal_bytes=0\n");
+    assert(!sophia_ss_request_status(&r.s));
+    for (i = 0; i < 64 && sophia_ss_state(&r.s) == SOPHIA_SS_READY; i++)
+        rig_step(&r);
+    assert(sophia_ss_state(&r.s) != SOPHIA_SS_READY);
+    rig_close(&r);
+}
 static void a_malformed_or_mismatched_line_ends_the_session(void)
 {
     static const char *const edits[] = {
@@ -113,6 +150,8 @@ int main(void)
 {
     status_is_read_without_moving_the_journal();
     an_older_server_reports_unavailable_and_stays_ready();
+    enoent_after_walk_is_a_fault();
+    a_refused_line_is_terminal_without_a_take();
     a_malformed_or_mismatched_line_ends_the_session();
     puts("shell session status: read, unsupported server, refused lines passed");
     return 0;

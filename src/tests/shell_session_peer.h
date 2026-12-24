@@ -79,6 +79,8 @@ struct peer {
     size_t image_bytes[4];
     uint32_t image_error[4];
     unsigned image_walks[4];
+    /* Rlerror for Tlopen or Tread of the status file, after a good walk. */
+    uint32_t status_open_error, status_read_error;
     /* owned-ring-v1: every write recorded; ring_error[i] answers write i
      * with Rlerror instead of Rwrite; ring_open_error refuses Tlopen. */
     uint8_t ring_bytes[16][152];
@@ -440,6 +442,10 @@ static inline void peer_request(struct peer *p, const uint8_t *m, size_t size)
             peer_error(p, tag, p->ring_open_error);
             return;
         }
+        if (file == F_STATUS && p->status_open_error) {
+            peer_error(p, tag, p->status_open_error);
+            return;
+        }
         if (file == F_FRAME_SUBMIT && p->frame_open_error) {
             peer_error(p, tag, p->frame_open_error);
             return;
@@ -493,6 +499,10 @@ static inline void peer_request(struct peer *p, const uint8_t *m, size_t size)
             p->event_offset = offset;
             p->event_count = count;
             peer_answer_events(p);
+            return;
+        }
+        if (file == F_STATUS && p->status_read_error) {
+            peer_error(p, tag, p->status_read_error);
             return;
         }
         if (file >= F_IMAGE_CHANNEL && file <= F_STATUS) {

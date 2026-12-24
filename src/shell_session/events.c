@@ -159,14 +159,9 @@ int sophia_ss_request_status(struct sophia_ss *s)
 }
 int sophia_ss_take_status(struct sophia_ss *s, struct sophia_sf_status *out)
 {
-    int r;
     if (!s || !out)
         return SOPHIA_9P_ARGUMENT;
     if (ss_final(s))
         return ss_status(s);
-    r = sophia_sf_client_take_status(&s->files, out);
-    /* A refused line made the client terminal: let the session end on it. */
-    if (r == SOPHIA_9P_INVALID)
-        ss_pump(s, 0);
-    return r;
+    return sophia_sf_client_take_status(&s->files, out);
 }
