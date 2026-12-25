@@ -3,6 +3,9 @@
 #include <assert.h>
 #include <dirent.h>
 #include <errno.h>
+#ifdef __APPLE__
+#include <fcntl.h>
+#endif
 #include <poll.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -32,7 +35,11 @@ static uint64_t get(const uint8_t *p, unsigned n)
 }
 static int open_fds(void)
 {
+#ifdef __APPLE__
+    DIR *d = opendir("/dev/fd");
+#else
     DIR *d = opendir("/proc/self/fd");
+#endif
     struct dirent *e;
     int n = 0;
     assert(d);
@@ -260,7 +267,14 @@ static void begin(struct run *x)
     size_t bytes = sophia_9p_storage_bytes(4096, 4);
     int pair[2];
     x->before = open_fds();
+#ifdef __APPLE__
+    /* This single-threaded fixture forks only after both descriptors are set. */
+    assert(!socketpair(AF_UNIX, SOCK_STREAM, 0, pair));
+    assert(!fcntl(pair[0], F_SETFD, FD_CLOEXEC));
+    assert(!fcntl(pair[1], F_SETFD, FD_CLOEXEC));
+#else
     assert(!socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, pair));
+#endif
     x->child = fork();
     assert(x->child >= 0);
     if (!x->child) {

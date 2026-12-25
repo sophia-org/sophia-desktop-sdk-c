@@ -89,6 +89,16 @@ FILE_TESTS += portal_requester_transaction_test
 FILE_TESTS += portal_requester_session_test
 FILE_TESTS += portal_requester_transfer_test
 FILE_TESTS += portal_requester_upload_test
+ifeq ($(shell uname -s),Darwin)
+# The positive descriptor fixtures require Linux memfd seals and SEQPACKET.
+# Keep the Darwin bounds and refusal checks in isb_mapped_test.
+LINUX_DESCRIPTOR_TESTS = lock_image_test image_producer_test shell_image_test portal_handoff_test
+FILE_TESTS := $(filter-out $(LINUX_DESCRIPTOR_TESTS),$(FILE_TESTS))
+check-files: | report-linux-fixtures
+.PHONY: report-linux-fixtures
+report-linux-fixtures:
+	@echo "Linux-only descriptor fixtures on Darwin (excluded) $(LINUX_DESCRIPTOR_TESTS)"
+endif
 ifeq ($(shell uname -s),Linux)
 FILE_TESTS += descriptor_kernel_test descriptor_lifecycle_test descriptor_custody_test
 FILE_TESTS += local_transport_test inspection_open_test
