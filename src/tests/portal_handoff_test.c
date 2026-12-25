@@ -128,15 +128,19 @@ static int exact(int fd, void *p, size_t n)
     }
     return 1;
 }
+/* Set once the client has been given a reason to refuse and close at any time. */
+static int client_may_leave;
 static void reply(int fd, unsigned type, unsigned tag, const void *p, size_t n)
 {
     static unsigned char b[8192];
+    ssize_t sent;
     assert(n + 7 <= sizeof b);
     put(b, n + 7, 4);
     b[4] = (unsigned char)type;
     put(b + 5, tag, 2);
     memcpy(b + 7, p, n);
-    assert(write(fd, b, n + 7) == (ssize_t)(n + 7));
+    sent = send(fd, b, n + 7, MSG_NOSIGNAL);
+    assert(sent == (ssize_t)(n + 7) || (client_may_leave && sent < 0 && errno == EPIPE));
 }
 static void error(int fd, unsigned tag, unsigned code)
 {
@@ -250,8 +254,10 @@ static void owner(int listen9, int listen_side, int mode, int fault)
             break;
         case 12:
             assert(get(b + 11, 4) == 2);
-            if (fault == F_EARLY_FD)
+            if (fault == F_EARLY_FD) {
+                client_may_leave = 1;
                 send_open(side, fault);
+            }
             put(r + 13, fault == F_IOUNIT ? 4127 : 4128, 4);
             reply(fd, 13, tag, r, 17);
             break;
