@@ -59,7 +59,9 @@ int sf_session_event_allowed(const struct sophia_sf_client *c, const struct soph
         return !((r->header.kind >= SOPHIA_SF_DESCRIPTOR_OUTCOME &&
                   r->header.kind <= SOPHIA_SF_DESCRIPTOR_LAUNCH_OUTCOME) ||
                  (r->header.kind == SOPHIA_SF_OBJECT_PUBLISHED &&
-                  r->value.object_published.object_kind > SOPHIA_SF_INDICATORS));
+                  r->value.object_published.object_kind > SOPHIA_SF_INDICATORS &&
+                  !(r->value.object_published.object_kind == SOPHIA_SF_FOCUSED_LABELS &&
+                    sf_session_focused_labels(c))));
     if (r->header.kind == SOPHIA_SF_OBJECT_PUBLISHED)
         return sf_descriptor_object_allowed(c, r->value.object_published.object_kind);
     return r->header.kind < 32 || sf_descriptor_record_allowed(c, r->header.kind);

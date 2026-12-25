@@ -1,5 +1,13 @@
 # Extraction and contract provenance
 
+## Focused-window labels, 2026-12-25
+
+Signed local Sophia commit `093436f8e17695f483ac08a8915eea459a3c8ba5` supplies
+`spec/sophia-shell-files.md` and `spec/sophia-shell-files-v1.kdl`. It allocates
+capability bit 22 and object kind 8 for revision 10 (Sophia t043) and words the
+stall limit from the first blockage (t406). The commit is not on Sophia's
+master yet, so its hash can change. See `spec/SHA256SUMS` for the digests.
+
 ## Shell journal credit and order, 2026-12-24
 
 Signed Sophia commit `1a8f80e4509981dc0f5eefd3626420bf5c88b370` supplies

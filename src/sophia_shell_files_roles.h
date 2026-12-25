@@ -37,6 +37,19 @@ struct sophia_sf_indicators {
     const uint8_t *rows;
     size_t rows_bytes;
 };
+/* The whole set of outputs with a focused window; no rows clears it. Decode
+ * row i from rows + 152 * i. */
+struct sophia_sf_focused_label {
+    uint64_t output_id, output_generation;
+    uint16_t label_present, label_redacted;
+    struct sophia_sf_text label;
+};
+struct sophia_sf_focused_labels {
+    uint64_t transaction, connection_epoch, generation;
+    uint16_t row_count;
+    const uint8_t *rows;
+    size_t rows_bytes;
+};
 struct sophia_sf_native_opening {
     uint64_t transaction, grant_connection_epoch, grant_content_epoch, opening;
     uint64_t output_id, output_generation, catalog_generation, state_revision;
@@ -120,6 +133,8 @@ int sophia_sf_indicator_status_decode(const uint8_t src[46],
                                       struct sophia_sf_indicator_output_status *);
 int sophia_sf_indicator_entry_encode(uint8_t dst[66], const struct sophia_sf_indicator_entry *);
 int sophia_sf_indicator_entry_decode(const uint8_t src[66], struct sophia_sf_indicator_entry *);
+int sophia_sf_focused_label_encode(uint8_t dst[152], const struct sophia_sf_focused_label *);
+int sophia_sf_focused_label_decode(const uint8_t src[152], struct sophia_sf_focused_label *);
 /* Candidate BODY codecs check field/row bounds without the family value
  * rules. This allows malformed-value test submissions. The normal record
  * encode/decode APIs also run validate_value, as production submit does.

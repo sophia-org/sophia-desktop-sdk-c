@@ -20,6 +20,9 @@ int sf_catalog_take(const uint8_t *, size_t, struct sophia_sf_catalog *);
 int sf_indicators_check(const struct sophia_sf_indicators *);
 void sf_indicators_put(uint8_t *, const struct sophia_sf_indicators *);
 int sf_indicators_take(const uint8_t *, size_t, struct sophia_sf_indicators *);
+/* Whole records of kind 8; the caller has checked arguments and revision 10. */
+int sf_focused_labels_encode(uint8_t *, size_t, const struct sophia_sf_record *, size_t *);
+int sf_focused_labels_decode(const uint8_t *, size_t, struct sophia_sf_record *);
 int sf_native_check(const struct sophia_sf_record *);
 void sf_native_put(uint8_t *, const struct sophia_sf_record *);
 int sf_native_take(const uint8_t *, size_t, struct sophia_sf_record *);

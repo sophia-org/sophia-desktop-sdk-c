@@ -10,6 +10,10 @@ C consumers and foreign-language bindings before adoption. Do not mix old
 headers with this library or move/reinitialize a session with a live reservation.
 The wire contract is unchanged. [API parity](parity/api.md) maps the Rust controls.
 
+Adds `SOPHIA_SF_FOCUSED_LABELS`, the focused-window labels a revision 10 bar
+receives with capability bit 22 (Sophia t043). `struct sophia_ss` has grown, so
+C consumers and foreign-language bindings must be rebuilt with the new headers.
+
 ## 0.9.0
 
 Release 0.9.0 provides a generic nonblocking 9P2000.L client, shell file

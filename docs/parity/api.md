@@ -297,6 +297,21 @@ pinned from Sophia with hash `9863d29e`.
   built by `make build/text_peer`. No host run has used it yet.
 - Rust parity is not recorded here yet.
 
+## Focused-window labels, 2026-12-25
+
+A revision 10 bar granted capability bit 22 receives one optional label for
+the focused window of each output (Sophia t043).
+
+- C fetches `SOPHIA_SF_FOCUSED_LABELS` with `sophia_ss_object`, like any
+  other announced object. Rust uses `poll_focused_labels` and
+  `take_focused_labels`.
+- Rust keeps only the newest undelivered object. C has no object queue: a
+  newer announcement replaces the fetch that is owed.
+- Both SDKs refuse the kind, and its announcement, at every other revision and
+  without bit 22.
+- `src/tests/shell_focused_labels_test.c` holds the byte fixtures, which match
+  the Rust SDK's `shell_files_focused_labels.rs`.
+
 ## Edge provider profile trial, 2026-12-19
 
 This opt-in shell role is for t109. Its contract is pinned from Sophia
