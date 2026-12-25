@@ -128,7 +128,8 @@ static int exact(int fd, void *p, size_t n)
     }
     return 1;
 }
-/* Set once the client has been given a reason to refuse and close at any time. */
+/* Set only for the reply after an early descriptor: the client may refuse the
+ * descriptor and close first. */
 static int client_may_leave;
 static void reply(int fd, unsigned type, unsigned tag, const void *p, size_t n)
 {
@@ -260,6 +261,7 @@ static void owner(int listen9, int listen_side, int mode, int fault)
             }
             put(r + 13, fault == F_IOUNIT ? 4127 : 4128, 4);
             reply(fd, 13, tag, r, 17);
+            client_may_leave = 0;
             break;
         case 116:
             /* One read at a time, offset zero, count 4128. */
