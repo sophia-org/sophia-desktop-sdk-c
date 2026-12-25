@@ -13,6 +13,7 @@ struct sophia_sm_ring {
     struct sm_storage source;
     struct sophia_sm_offer active[SOPHIA_SM_MAX_SLOTS], fill;
     size_t next;
+    int registered;
 };
 struct sophia_sm_reader {
     struct layout layout;
@@ -72,19 +73,20 @@ void sophia_sm_ring_free(sophia_sm_ring *ring)
     free(ring);
 }
 
-int sophia_sm_register(const sophia_sm_ring *ring, sophia_sm_reader **out)
+int sophia_sm_register(sophia_sm_ring *ring, sophia_sm_reader **out)
 {
     sophia_sm_reader *reader;
     int status;
-    struct sm_storage source;
     if (!ring || !out)
         return SOPHIA_SM_INVALID;
+    if (ring->registered || ring->fill.bytes)
+        return SOPHIA_SM_BUSY;
     reader = calloc(1, sizeof(*reader));
     if (!reader)
         return SOPHIA_SM_SYSTEM;
     reader->layout = ring->layout;
-    source = ring->source;
-    status = sophia_sm_storage_view(&source, &reader->source, 0);
+    ring->registered = 1;
+    status = sophia_sm_storage_view(&ring->source, &reader->source, 0);
     if (status)
         free(reader);
     else

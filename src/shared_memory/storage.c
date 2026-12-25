@@ -81,9 +81,9 @@ int sophia_sm_storage_view(struct sm_storage *s, struct sm_storage *out, int fro
         if (fcntl(s->fd, F_ADD_SEALS, IMMUTABLE & ~SIZE_SEALS))
             return SOPHIA_SM_SYSTEM;
     }
-    fd = fcntl(s->fd, F_DUPFD_CLOEXEC, 0);
-    if (fd < 0)
-        return SOPHIA_SM_SYSTEM;
+    /* Only the fork-excluded mapping stays with a ring producer. */
+    fd = s->fd;
+    s->fd = -1;
     return sophia_sm_storage_import(fd, s->length, frozen, out);
 }
 

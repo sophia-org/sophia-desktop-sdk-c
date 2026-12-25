@@ -47,7 +47,7 @@ void sophia_sm_frozen_free(sophia_sm_frozen *region);
 
 int sophia_sm_ring_new(size_t slots, size_t capacity, uint64_t epoch, sophia_sm_ring **out);
 void sophia_sm_ring_free(sophia_sm_ring *ring);
-int sophia_sm_register(const sophia_sm_ring *ring, sophia_sm_reader **out);
+int sophia_sm_register(sophia_sm_ring *ring, sophia_sm_reader **out);
 void sophia_sm_reader_free(sophia_sm_reader *reader);
 /* Fill every byte before publish. One borrow until cancel or publish. */
 int sophia_sm_acquire(sophia_sm_ring *ring, size_t bytes, unsigned char **data);

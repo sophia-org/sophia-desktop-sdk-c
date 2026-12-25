@@ -62,7 +62,9 @@ static void freeze(void)
             int unguarded = dup(fd);
             assert(unguarded >= 0);
             assert(sophia_sm_import(unguarded, sizes[i], &imported) == SOPHIA_SM_INVALID);
-            assert(fcntl(unguarded, F_GETFD) < 0 && errno == EBADF);
+            /* The consumed number is immediately reusable in this single thread. */
+            assert(fcntl(fd, F_DUPFD_CLOEXEC, unguarded) == unguarded);
+            assert(!close(unguarded));
             assert(ftruncate(fd, 0) < 0 && ftruncate(fd, (off_t)sizes[i]+1) < 0);
             assert(pwrite(fd, "x", 1, 0) < 0);
             assert(sophia_sm_import(fcntl(fd, F_DUPFD_CLOEXEC, 0), 1024, &imported) == SOPHIA_SM_INVALID);
@@ -100,6 +102,7 @@ static void ring_test(size_t slots)
     const unsigned char *data;
     assert(!sophia_sm_ring_new(slots, 921600, 77, &ring));
     assert(!sophia_sm_register(ring, &reader));
+    assert(sophia_sm_register(ring, &reader) == SOPHIA_SM_BUSY);
 #ifdef __linux__
     {
         int fd = sophia_sm_reader_fd(reader);
