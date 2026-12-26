@@ -161,6 +161,8 @@ static void equal(const struct sm_px_record *actual, const struct sm_px_record *
 }
 
 static size_t positives;
+static int shared;
+
 static void record(char **col, size_t count)
 {
     enum sm_px_role who;
@@ -223,9 +225,17 @@ static void record(char **col, size_t count)
 
 static void geometry(char **col, size_t count)
 {
-    size_t extent = 0, total;
+    /* A refused layout leaves the output untouched, even for zero inputs. */
+    size_t extent = shared ? SIZE_MAX : 0, total;
     CHECK(count == 6);
     total = sm_px_layout(role(col[1]), number(col[2]), number(col[3]), &extent);
+    if (shared) {
+        if (!strcmp(col[4], "reject")) {
+            CHECK(!strcmp(col[5], "-") && !total && extent == SIZE_MAX);
+            return;
+        }
+        CHECK(total && extent && extent != SIZE_MAX);
+    }
     CHECK(total == number(col[5]) && extent == number(col[4]));
 }
 
@@ -233,6 +243,7 @@ static void admission(char **col, size_t count)
 {
     struct sm_px_record r = {0};
     size_t bytes;
+    int accepted;
     CHECK(count == 12);
     r.kind = PX_FRAME_OFFER;
     r.value[PX_WIDTH] = number(col[2]);
@@ -243,9 +254,16 @@ static void admission(char **col, size_t count)
     r.value[PX_DAMAGE_HEIGHT] = number(col[7]);
     bytes = sm_px_image_bytes(number(col[1]), r.value[PX_WIDTH], r.value[PX_HEIGHT]);
     CHECK(number(col[8]) <= 1);
-    if (!sm_px_damage(&r, (int)number(col[8])) || !sm_px_generation(number(col[9]), number(col[10])))
-        bytes = 0;
-    CHECK(bytes == number(col[11]));
+    accepted = bytes != 0 && sm_px_damage(&r, (int)number(col[8])) &&
+               sm_px_generation(number(col[9]), number(col[10]));
+    if (shared) {
+        if (!strcmp(col[11], "reject")) {
+            CHECK(!accepted);
+            return;
+        }
+        CHECK(accepted && bytes > 0);
+    }
+    CHECK((accepted ? bytes : 0) == number(col[11]));
 }
 
 static size_t run(const char *path, void (*test)(char **, size_t))
@@ -277,8 +295,9 @@ static size_t run(const char *path, void (*test)(char **, size_t))
 int main(int argc, char **argv)
 {
     size_t records, layouts, admissions;
-    row = "usage: pixel_codec_test records.tsv layout.tsv admission.tsv [external]";
-    CHECK(argc == 4 || (argc == 5 && !strcmp(argv[4], "external")));
+    row = "usage: pixel_codec_test records.tsv layout.tsv admission.tsv [external|shared]";
+    shared = argc == 5 && !strcmp(argv[4], "shared");
+    CHECK(argc == 4 || (argc == 5 && (shared || !strcmp(argv[4], "external"))));
     records = run(argv[1], record);
     layouts = run(argv[2], geometry);
     admissions = run(argv[3], admission);

@@ -30,3 +30,10 @@ For a separately authored set with the same columns, run
 This skips only the fixed corpus counts. Record tests must still match
 both ways. The C and Rust implementations are independent. Compare both
 against both sets before drawing a conclusion about interoperability.
+
+For Sophia's shared draft tables, use
+`build/pixel_codec_test records.tsv layout.tsv admission.tsv shared`.
+The layout table marks a refusal with `reject` and `-` in its last two
+columns. The admission table uses `reject` in its last column. Success
+requires positive byte counts. The original draft 3 and external tables
+keep their numeric zero convention.
