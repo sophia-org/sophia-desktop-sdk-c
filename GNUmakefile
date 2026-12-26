@@ -153,7 +153,7 @@ $(BUILD)/local_peer: src/tests/local_peer.c $(BUILD)/libsophia-9p.a
 install: all
 	install -d $(DESTDIR)$(LIBDIR) $(DESTDIR)$(LIBDIR)/pkgconfig $(DESTDIR)$(INCLUDEDIR)
 	install -m 644 $(LIBRARIES) $(DESTDIR)$(LIBDIR)/
-	install -m 644 src/*.h $(DESTDIR)$(INCLUDEDIR)/
+	install -m 644 $(filter-out src/sophia_shared_memory.h,$(wildcard src/*.h)) $(DESTDIR)$(INCLUDEDIR)/
 	install -m 644 $(addprefix $(BUILD)/,$(addsuffix .pc,$(PACKAGES))) $(DESTDIR)$(LIBDIR)/pkgconfig/
 clean:
 	rm -rf $(BUILD)
