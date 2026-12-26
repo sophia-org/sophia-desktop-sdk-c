@@ -59,7 +59,7 @@ static int authenticate(struct sophia_desktop_connection *c)
         return fail(c, SOPHIA_DESKTOP_CONNECT_IO, errno);
     if (length != sizeof(peer) || peer.uid != geteuid())
         return fail(c, SOPHIA_DESKTOP_CONNECT_PEER, EACCES);
-#elif defined(__FreeBSD__) || defined(__APPLE__)
+#elif defined(__FreeBSD__) || defined(__NetBSD__) || defined(__OpenBSD__) || defined(__APPLE__)
     uid_t uid;
     gid_t gid;
     if (getpeereid(c->fd, &uid, &gid))
@@ -83,7 +83,7 @@ int sophia_desktop_connection_begin(struct sophia_desktop_connection *c, const c
     if (!S_ISSOCK(metadata.st_mode) || metadata.st_uid != geteuid())
         return fail(c, SOPHIA_DESKTOP_CONNECT_PEER, EACCES);
     memcpy(address.sun_path, path, strlen(path) + 1);
-#if defined(__FreeBSD__) || defined(__APPLE__)
+#if defined(__FreeBSD__) || defined(__NetBSD__) || defined(__OpenBSD__) || defined(__APPLE__)
     address.sun_len = sizeof(address);
 #endif
 #ifdef __APPLE__

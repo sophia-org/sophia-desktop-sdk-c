@@ -4,8 +4,8 @@
  * cleanup on abandonment and failure. */
 #define _GNU_SOURCE
 #include "sophia_image_producer.h"
+#include "open_fds.h"
 #include <assert.h>
-#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <signal.h>
@@ -20,22 +20,7 @@
 
 #define SEALS (F_SEAL_WRITE | F_SEAL_GROW | F_SEAL_SHRINK | F_SEAL_SEAL)
 
-static unsigned fd_count(void)
-{
-#ifdef __APPLE__
-    DIR *d = opendir("/dev/fd");
-#else
-    DIR *d = opendir("/proc/self/fd");
-#endif
-    unsigned n = 0;
-    assert(d);
-    while (readdir(d))
-        n++;
-    closedir(d);
-    return n;
-}
-
-#ifndef __APPLE__
+#ifdef __linux__
 /* Mappings of ISB memfds in this process. */
 static unsigned map_count(void)
 {
@@ -53,8 +38,8 @@ static unsigned map_count(void)
 
 static void bounds_are_checked_before_allocation(void)
 {
-    unsigned fds = fd_count();
-#ifndef __APPLE__
+    int fds = open_fds();
+#ifdef __linux__
     unsigned maps = map_count();
 #endif
     void *pixels = (void *)&fds;
@@ -84,15 +69,15 @@ static void bounds_are_checked_before_allocation(void)
                                             &bytes) == SOPHIA_IPR_ARGUMENT);
     }
     assert(fd == -7 && pixels == (void *)&fds && bytes == 7);
-#ifdef __APPLE__
+#ifndef __linux__
     assert(sophia_ip_isb_create_bounded(4, 2, 32, &fd, &pixels, &bytes) == SOPHIA_IPR_REFUSED);
     assert(errno == ENOTSUP);
     assert(sophia_ip_isb_create(4, 2, &fd, &pixels, &bytes) == SOPHIA_IPR_REFUSED);
     assert(errno == ENOTSUP);
     assert(fd == -7 && pixels == (void *)&fds && bytes == 7);
-    assert(fd_count() == fds);
+    assert(open_fds() == fds);
 #else
-    assert(fd_count() == fds && map_count() == maps);
+    assert(open_fds() == fds && map_count() == maps);
     assert(sophia_ip_isb_create_bounded(4, 2, 32, &fd, &pixels, &bytes) == SOPHIA_IPR_OK);
     assert(bytes == 32);
     assert(sophia_ip_isb_finish(fd, pixels, bytes) == SOPHIA_IPR_OK);
@@ -100,7 +85,7 @@ static void bounds_are_checked_before_allocation(void)
 #endif
 }
 
-#ifndef __APPLE__
+#ifdef __linux__
 static void exact_pixels_and_length_survive_sealing(void)
 {
     uint8_t pattern[24], back[25];
@@ -212,7 +197,8 @@ static unsigned long vm_size(void)
 
 static void every_outcome_releases_what_it_created(void)
 {
-    unsigned fds = fd_count(), maps = map_count();
+    int fds = open_fds();
+    unsigned maps = map_count();
     struct rlimit saved, lowered;
     void *pixels;
     size_t bytes;
@@ -220,14 +206,14 @@ static void every_outcome_releases_what_it_created(void)
     assert(maps == 0);
     /* Abandonment: the caller unmaps and closes. */
     assert(sophia_ip_isb_create_bounded(4, 4, 64, &fd, &pixels, &bytes) == SOPHIA_IPR_OK);
-    assert(fd_count() == fds + 1 && map_count() == 1);
+    assert(open_fds() == fds + 1 && map_count() == 1);
     munmap(pixels, bytes);
     close(fd);
-    assert(fd_count() == fds && map_count() == maps);
+    assert(open_fds() == fds && map_count() == maps);
     /* Finish unmaps and leaves only the caller's descriptor. */
     assert(sophia_ip_isb_create_bounded(4, 4, 64, &fd, &pixels, &bytes) == SOPHIA_IPR_OK);
     assert(sophia_ip_isb_finish(fd, pixels, bytes) == SOPHIA_IPR_OK);
-    assert(fd_count() == fds + 1 && map_count() == 0);
+    assert(open_fds() == fds + 1 && map_count() == 0);
     close(fd);
     /* A mapping refused after the memfd was created and allocated closes
      * the memfd. An address-space limit just above current use makes only
@@ -240,7 +226,7 @@ static void every_outcome_releases_what_it_created(void)
     error = errno;
     assert(setrlimit(RLIMIT_AS, &saved) == 0);
     assert(result == SOPHIA_IPR_REFUSED && error == ENOMEM);
-    assert(fd_count() == fds && map_count() == maps);
+    assert(open_fds() == fds && map_count() == maps);
 }
 
 /* The unbounded entry point shares the hardened path. */
@@ -259,7 +245,13 @@ static void unbounded_create_is_hardened(void)
 
 int main(void)
 {
-#ifdef __APPLE__
+    /* A counter that always returned zero would hide a leaked descriptor. */
+    int pair[2], before = open_fds();
+    assert(!pipe(pair));
+    assert(open_fds() == before + 2);
+    assert(!close(pair[0]) && !close(pair[1]));
+    assert(open_fds() == before);
+#ifndef __linux__
     bounds_are_checked_before_allocation();
 #else
     every_outcome_releases_what_it_created();

@@ -1,7 +1,7 @@
 #define _GNU_SOURCE
 #include "sophia_portal_notification.h"
+#include "open_fds.h"
 #include <assert.h>
-#include <dirent.h>
 #include <errno.h>
 #ifdef __APPLE__
 #include <fcntl.h>
@@ -32,21 +32,6 @@ static uint64_t get(const uint8_t *p, unsigned n)
     while (n--)
         v = v << 8 | p[n];
     return v;
-}
-static int open_fds(void)
-{
-#ifdef __APPLE__
-    DIR *d = opendir("/dev/fd");
-#else
-    DIR *d = opendir("/proc/self/fd");
-#endif
-    struct dirent *e;
-    int n = 0;
-    assert(d);
-    while ((e = readdir(d)))
-        n += e->d_name[0] != '.';
-    closedir(d);
-    return n;
 }
 
 /* ---- independent record writers ---- */
