@@ -153,11 +153,8 @@ static void discovery(struct sophia_lc_image *img, uint64_t now) {
   r = sophia_lc_internal_file_result(img->client, &n, &img->read_error);
   if (r == SOPHIA_9P_BUSY)
     return;
-  if (r == SOPHIA_9P_AGAIN) {
-    img->file = 0;
-    back_off(img, now);
-    return;
-  }
+  /* Wire 11 on a discovery file ends the image attempt. A complete
+   * set with mismatched generations still retries below. */
   if (r) {
     failure = SOPHIA_IPX_DISCOVERY;
     if (r == SOPHIA_9P_REMOTE && img->file == 1 && img->read_error == SOPHIA_9P_ENOENT)

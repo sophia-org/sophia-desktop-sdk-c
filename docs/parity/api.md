@@ -1050,8 +1050,12 @@ requested. After an r9 welcome with sealed images, the adapter reads
 image-channel, image-limits and image-formats through the session's own 9P
 wire, one complete set per pass, hands the set to the producer, connects the
 discovered endpoint beneath the caller's endpoint directory and attaches it.
-Discovery and connect retries use the session's EAGAIN policy (4 ms doubling
-to 256 ms) inside the producer's startup deadline.
+For shell and lock, a wire refusal of walk, open or read on any of the
+three discovery files ends image discovery for this connection. Only
+ENOENT on image-channel means absence. Wire 11 is a discovery failure.
+The role session stays usable. A complete set with mismatched generations
+and a retryable connect still use the same backoff (4 ms doubling to
+256 ms) inside the original startup deadline.
 The image-formats read is capped at the contract's 64 + 40 * 4096 bytes even
 when the caller's storage is larger, so a longer file is a discovery error.
 

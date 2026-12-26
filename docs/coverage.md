@@ -15,9 +15,13 @@ It checks an empty walk as a local failure. It also checks the shell and
 lock file readers after a successful clunk. An oversized file is locally
 invalid. Only an actual refusal returns a wire number.
 
-One retry difference remains under Sophia t256 and t333. On a discovery
-file refusal of 11, C backs off and Rust fails discovery. Both preserve
-the overall startup deadline. These checks leave the parity gate open.
+The shell and lock image peers each refuse walk, open and read on
+each of the three discovery files with wire 11 (Sophia t453). The
+adapter ends discovery for this connection, releases the fid if there
+is one and leaves the role usable. The shell then reads status. The
+lock requests and receives a frame permit. The lock peer also serves
+a mixed set of generations, then a coherent one on a later pass.
+The broader t333 parity gate remains open.
 
 ## Clipboard v2 trial, 2026-12-18
 
