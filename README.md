@@ -41,6 +41,10 @@ make -j"$(nproc)" check
 make install PREFIX=/usr/local DESTDIR=/path/to/staging
 ```
 
+The optional `make check-generator` target needs Python 3. If the interpreter
+has a versioned name, run `gmake PYTHON=python3.12 check-generator` with the
+version installed on your system.
+
 The tests use Unix socket pairs. They never look for a running desktop or
 connect to one.
 

@@ -5,6 +5,7 @@ BUILD ?= build
 VERSION = 0.10.0-dev
 CC ?= cc
 AR ?= ar
+PYTHON ?= python3
 CFLAGS ?= -O2 -g
 override CFLAGS += -std=c99 -Wall -Wextra -Werror -pedantic
 CPPFLAGS += -Isrc
@@ -154,8 +155,8 @@ check-spec:
 	sha256sum --check spec/SHA256SUMS
 # Needs python3; not part of check because Python is not a build dependency.
 check-generator:
-	python3 -B tools/generate_wm_rows.py --check
-	cd tools && python3 -B test_generate_wm_rows.py
+	$(PYTHON) -B tools/generate_wm_rows.py --check
+	cd tools && $(PYTHON) -B test_generate_wm_rows.py
 check: check-spec check-files
 
 $(BUILD)/local_peer: src/tests/local_peer.c $(BUILD)/libsophia-9p.a
