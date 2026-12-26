@@ -312,6 +312,13 @@ presented targets and may answer one with an indicator step (Sophia t040).
 - `src/tests/shell_workspace_wheel_test.c` holds the byte fixtures, which match
   the Rust SDK's `shell_files_workspace_wheel.rs`.
 
+WM clients that select capability bit 27 add `ProjectionIndicatorStep` rows
+(kind 65295). Both SDKs need `actions`, `indicators`, `output_actions` and
+`indicator_steps` for them, in the codec and in negotiation. Rust also checks
+each row's identities, that one direction is set, and that an indicator has one
+row. C checks the layout and leaves row meaning to the caller, as it does for
+its other rows. Session checks both.
+
 ## Focused-window labels, 2026-12-25
 
 A revision 10 bar granted capability bit 22 receives one optional label for

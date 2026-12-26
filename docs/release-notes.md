@@ -16,7 +16,8 @@ C consumers and foreign-language bindings must be rebuilt with the new headers.
 
 Adds `SOPHIA_SF_WHEEL_STEPS` and `SOPHIA_SF_INDICATOR_STEP`: a revision 10 bar
 with capability bit 21 can answer wheel movement over an indicator with one
-step (Sophia t040).
+step (Sophia t040). WM clients can state what a step does in
+`ProjectionIndicatorStep` rows with capability bit 27.
 
 ## 0.9.0
 
