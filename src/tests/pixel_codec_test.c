@@ -384,6 +384,10 @@ int main(int argc, char **argv)
     row = "draft 3 corpus counts";
     if (argc == 4)
         CHECK(records == 704 && positives == 70 && layouts == 22 && admissions == 29);
+    if (shared) {
+        row = "shared version 1 corpus counts";
+        CHECK(records == 1755 && positives == 254 && layouts == 35 && admissions == 86);
+    }
     printf("pixel codec: %zu accepted, %zu refused, %zu layouts, %zu admission cases\n",
            positives, records - positives, layouts, admissions);
     return 0;

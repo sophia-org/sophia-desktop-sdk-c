@@ -134,11 +134,10 @@ Shell r10 owned-ring producers (`sophia_owned_ring.h`, `sophia_ip_ring_*`,
 settlement, the shared corpus and scripted coverage. Production-export runs
 and client migration remain separate gates.
 
-The [t444 pixel codec draft](../src/tests/pixel/README.md) exercises
-application and shell records in the experimental archive. It adds no
-installed API or negotiated capability. The canonical KDL, independent
-Rust comparison, live state tests and host qualification remain separate
-gates. The existing r10 and r13 clients are unchanged.
+The [version 1 pixel codec](../src/tests/pixel/README.md) checks the
+application and shell records in the experimental archive against the
+same tables as Rust. Live state tests and host qualification remain open.
+The existing r10 and r13 clients keep their negotiated capabilities.
 
 The [launch operation map](parity/launch.md) compares C's caller-driven
 authentication with Rust, including partial I/O, deadlines and relay ownership.

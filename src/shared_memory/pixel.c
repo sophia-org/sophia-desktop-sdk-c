@@ -1,4 +1,4 @@
-/* Draft t444, see src/tests/pixel/README.md. The table describes only
+/* Version 1 (t444), see src/tests/pixel/README.md. The table describes only
  * bytes. Nothing here opens the image channel, creates a ring or maps it. */
 #include "pixel.h"
 #include <string.h>

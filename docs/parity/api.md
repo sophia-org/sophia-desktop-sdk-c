@@ -451,7 +451,7 @@ The adapters keep the wire number apart from the local read result.
 Only wire ENOENT on image-channel itself yields ABSENT. An oversized
 file or missing companion fails discovery. Neither allows byte fallback.
 The standalone producer still takes a local read error. See the
-[coverage record](../coverage.md) for the wire 11 retry difference.
+[coverage record](../coverage.md) for the matching C and Rust wire 11 tests.
 
 ## Automatic portal recipient transport, 2026-12-18
 

@@ -1,7 +1,7 @@
 #ifndef SM_PIXEL_CODEC_H
 #define SM_PIXEL_CODEC_H
 
-/* Private t444 draft, including t443 application channel snapshots. No installed ABI, storage or authority.
+/* Private t444 codec, including t443 application channel snapshots. No installed ABI, storage or authority.
  * All values are unsigned, widened before validation. Start from zero,
  * set kind and only the fields belonging to that record. The caller selects
  * the family from the file and the role from the connection. */
