@@ -1,0 +1,32 @@
+# Experimental shared pixel records (Sophia t444)
+
+This directory contains the independent C-side corpus for the [reviewed
+draft 3 manifest](manifest.md), SHA-256
+`edb21d468fd54f613cbfc70565a7b63d9528fb2cdae95d953fca824a14d8893a`.
+It follows the draft in Sophia `a8d5a0365` with the four application-only
+reuse rules from the review of open item 14. The manifest identifies the
+source documents and the column order for all three tables. These files
+are provisional until Sophia records the KDL and both codecs agree.
+
+Run `make check-pixel-codec` or the regular `make check`. The tests use
+only the private archive. No SDK header, connection negotiation, grant,
+mapping, release or publication path depends on these records.
+
+- `pixel-records.tsv` has 70 valid records and 634 refusals. Literal
+  bytes were packed from the draft fields independently of the C codec.
+  The separate decimal columns supply expected field values and encoder
+  inputs. The test checks every valid prefix for truncation, compares
+  each field on decode, compares all bytes on encode and checks that
+  failure preserves outputs. Only applications can reuse storage.
+- `pixel-layout.tsv` gives wire slot extents and source lengths, before
+  host allocation or accounting rounding. Do not round wire offsets to
+  the source charge unit.
+- `pixel-admission.tsv` isolates image size, damage and generation checks.
+  A valid record may still fail these checks. Live grant limits, ownership,
+  serial order, settlement and Engine withdrawal require state elsewhere.
+
+For a separately authored set with the same columns, run
+`build/pixel_codec_test records.tsv layout.tsv admission.tsv external`.
+This skips only the fixed corpus counts. Record tests must still match
+both ways. The C and Rust implementations are independent. Compare both
+against both sets before drawing a conclusion about interoperability.

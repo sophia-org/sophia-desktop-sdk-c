@@ -204,3 +204,12 @@ $(BUILD)/shared_memory_test: src/tests/shared_memory_test.c $(BUILD)/libsophia-s
 check-shared-memory: $(BUILD)/shared_memory_test
 	$< src/tests/shared_memory_layout.tsv
 check: check-shared-memory
+
+# Private draft vectors. The installed libraries and headers do not use them.
+$(BUILD)/pixel_codec_test: src/tests/pixel_codec_test.c $(BUILD)/libsophia-shared-memory.a
+	$(CC) $(CPPFLAGS) $(CFLAGS) -UNDEBUG $^ $(LDFLAGS) $(LDLIBS) -o $@
+
+.PHONY: check-pixel-codec
+check-pixel-codec: $(BUILD)/pixel_codec_test
+	$< src/tests/pixel/pixel-records.tsv src/tests/pixel/pixel-layout.tsv src/tests/pixel/pixel-admission.tsv
+check-shared-memory: check-pixel-codec
