@@ -179,3 +179,17 @@ $(BUILD)/policy_peer: src/tests/policy_peer.c $(LIBRARIES)
 # Real launch and authenticated status require the protected Session harness.
 $(BUILD)/provision_peer: src/tests/provision_peer.c $(LIBRARIES)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -UNDEBUG $< -L$(BUILD) -lsophia-desktop -lsophia-9p $(LDFLAGS) $(LDLIBS) -o $@
+
+# Independent experimental archive. No installed ABI or production link.
+SM_OBJECTS = $(call objects,$(sort $(wildcard src/shared_memory/*.c)))
+-include $(SM_OBJECTS:.o=.d)
+$(BUILD)/libsophia-shared-memory.a: $(SM_OBJECTS) GNUmakefile
+	archive_dir=$$(mktemp -d "$(@D)/archive.XXXXXX") && $(AR) rcs "$$archive_dir/library.a" $(filter %.o,$^) && mv "$$archive_dir/library.a" "$@" && rmdir "$$archive_dir"
+
+$(BUILD)/shared_memory_test: src/tests/shared_memory_test.c $(BUILD)/libsophia-shared-memory.a
+	$(CC) $(CPPFLAGS) $(CFLAGS) -UNDEBUG $^ $(LDFLAGS) $(LDLIBS) -o $@
+
+.PHONY: check-shared-memory
+check-shared-memory: $(BUILD)/shared_memory_test
+	$< src/tests/shared_memory_layout.tsv
+check: check-shared-memory
