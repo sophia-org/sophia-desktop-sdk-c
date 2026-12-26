@@ -42,7 +42,8 @@ enum sophia_9p_result {
     SOPHIA_9P_INVALID = -1,
     SOPHIA_9P_IO = -2,
     SOPHIA_9P_CLOSED = -3,
-    SOPHIA_9P_ARGUMENT = -4
+    SOPHIA_9P_ARGUMENT = -4,
+    SOPHIA_9P_REMOTE = -5 /* Rlerror, including an unlisted number or zero */
 };
 struct sophia_9p_handle {
     uint64_t serial;

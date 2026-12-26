@@ -264,7 +264,7 @@ static void check_opener(int portal)
 
     /* A refused file fails before any switch begins. */
     r = scenario(FILE_REFUSED, portal);
-    assert(r.rc == SOPHIA_9P_INVALID && r.error == EACCES && r.snapshot == SOPHIA_9P_NOFID);
+    assert(r.rc == SOPHIA_9P_REMOTE && !r.error && r.snapshot == SOPHIA_9P_NOFID);
     assert(!r.wired && !strstr(r.seen, "transport-ring-v1"));
 
     /* A silent host meets the three-second bound. */

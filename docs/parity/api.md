@@ -438,6 +438,21 @@ is used only by callers that ask for it. See
     Fetch refuses at or past that deadline and never extends it: a later
     fetch deadline is clamped to it.
 
+## Initial file refusals and image reads, 2026-12-26
+
+The inspection and portal openers now return SOPHIA_9P_REMOTE for a
+refused initial walk or open. Callers that inspected errno must switch
+to sophia_ns_inspection_open_with_error or sophia_ns_portal_open_with_error.
+These variants also write the full 32-bit number, including zero. Check
+the return status first. This matches Rust PipelineError::Remote. Local
+timeouts and malformed replies still have their own failure paths.
+
+The adapters keep the wire number apart from the local read result.
+Only wire ENOENT on image-channel itself yields ABSENT. An oversized
+file or missing companion fails discovery. Neither allows byte fallback.
+The standalone producer still takes a local read error. See the
+[coverage record](../coverage.md) for the wire 11 retry difference.
+
 ## Automatic portal recipient transport, 2026-12-18
 
 Use Rust `Namespace::open_portal_api` or C `sophia_ns_portal_open`

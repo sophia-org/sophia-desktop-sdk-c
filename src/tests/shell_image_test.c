@@ -572,7 +572,7 @@ static void absent_and_denied_discovery(void)
     unsigned i, base = fd_count();
     /* ENOENT on image-channel: image admission ends for the epoch. */
     image_start(&t, SOPHIA_IC_KIND_BIT_SEALED);
-    t.r.p.image_error[0] = ENOENT;
+    t.r.p.image_error[0] = 2;
     rig_settle(&t.r);
     for (i = 0; i < 32; i++)
         image_step(&t);
@@ -581,7 +581,7 @@ static void absent_and_denied_discovery(void)
     assert(sophia_ss_state(&t.r.s) == SOPHIA_SS_READY);
     image_close(&t);
     image_start(&t, SOPHIA_IC_KIND_BIT_SEALED);
-    t.r.p.image_error[0] = ENOENT;
+    t.r.p.image_error[0] = 2;
     rig_settle(&t.r);
     for (i = 0; i < 32; i++)
         image_step(&t);
@@ -590,21 +590,23 @@ static void absent_and_denied_discovery(void)
     image_close(&t);
     /* A missing companion is a discovery error. */
     image_start(&t, SOPHIA_IC_KIND_BIT_SEALED);
-    t.r.p.image_error[2] = ENOENT;
+    t.r.p.image_error[2] = 2;
     rig_settle(&t.r);
     for (i = 0; i < 32; i++)
         image_step(&t);
     p = sophia_ss_image_producer(&t.img);
     assert(sophia_ip_cause(p) == SOPHIA_IPX_DISCOVERY && sophia_ip_path(p) == SOPHIA_IPP_ERROR);
+    assert(t.img.read_error == 2);
     image_close(&t);
     /* Denied image-channel: an error, never absent. */
     image_start(&t, SOPHIA_IC_KIND_BIT_SEALED);
-    t.r.p.image_error[0] = EACCES;
+    t.r.p.image_error[0] = 13;
     rig_settle(&t.r);
     for (i = 0; i < 32; i++)
         image_step(&t);
     p = sophia_ss_image_producer(&t.img);
     assert(sophia_ip_cause(p) == SOPHIA_IPX_DISCOVERY);
+    assert(t.img.read_error == 13);
     image_close(&t);
     assert(fd_count() == base);
 }

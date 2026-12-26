@@ -664,7 +664,7 @@ static void discovery_outcomes(void) {
   unsigned base = fd_count();
   /* ENOENT on image-channel alone is absent. */
   image_start(&t, 2, &o);
-  t.r->peer.image_error[0] = ENOENT;
+  t.r->peer.image_error[0] = 2;
   settle(&t);
   steps(&t, 48);
   p = sophia_lc_image_producer(&t.img);
@@ -673,20 +673,22 @@ static void discovery_outcomes(void) {
   image_close(&t);
   /* A missing companion or a denied channel file is a discovery error. */
   image_start(&t, 2, &o);
-  t.r->peer.image_error[2] = ENOENT;
+  t.r->peer.image_error[2] = 2;
   settle(&t);
   steps(&t, 48);
   assert(sophia_ip_cause(sophia_lc_image_producer(&t.img)) == SOPHIA_IPX_DISCOVERY);
+  assert(t.img.read_error == 2);
   image_close(&t);
   image_start(&t, 2, &o);
-  t.r->peer.image_error[0] = EACCES;
+  t.r->peer.image_error[0] = 13;
   settle(&t);
   steps(&t, 48);
   assert(sophia_ip_cause(sophia_lc_image_producer(&t.img)) == SOPHIA_IPX_DISCOVERY);
+  assert(t.img.read_error == 13);
   image_close(&t);
   /* EAGAIN backs off and a later pass completes. */
   image_start(&t, 2, &o);
-  t.r->peer.image_error[1] = EAGAIN;
+  t.r->peer.image_error[1] = 11;
   settle(&t);
   {
     unsigned passes = 0, backed = 0, k;

@@ -9,9 +9,15 @@ Opening a policy file can still fail with 11. The Linux handoff fixture
 checks both offer and receipt reads. The Rust clients already compare
 these replies with the wire value in `Errno::EAGAIN`.
 
-The shell and lock image readers and namespace inspection still mix
-local and remote errors in one result (Sophia t256). These tests do not
-qualify those interfaces or close the SDK parity gate.
+The portable wire_refusal_test sends 0, 2, 11, 13, 35, 71 and UINT32_MAX
+at both the walk and open of the inspection snapshot and portal API.
+It checks an empty walk as a local failure. It also checks the shell and
+lock file readers after a successful clunk. An oversized file is locally
+invalid. Only an actual refusal returns a wire number.
+
+One retry difference remains under Sophia t256 and t333. On a discovery
+file refusal of 11, C backs off and Rust fails discovery. Both preserve
+the overall startup deadline. These checks leave the parity gate open.
 
 ## Clipboard v2 trial, 2026-12-18
 
