@@ -1,6 +1,7 @@
 /* The expected values below are the decimal columns of the independent
  * corpus. Never derive an encoder input by decoding the expected bytes. */
 #include "shared_memory/pixel.h"
+#include "sophia_shared_memory.h"
 #include <errno.h>
 #include <inttypes.h>
 #include <stdio.h>
@@ -264,7 +265,19 @@ static void geometry(char **col, size_t count)
     /* A refused layout leaves the output untouched, even for zero inputs. */
     size_t extent = shared ? SIZE_MAX : 0, total;
     CHECK(count == 6);
-    total = sm_px_layout(role(col[1]), number(col[2]), number(col[3]), &extent);
+    uint64_t slots = number(col[2]), capacity = number(col[3]);
+    enum sm_px_role who = role(col[1]);
+    total = sm_px_layout(who, slots, capacity, &extent);
+    if (slots <= SIZE_MAX && capacity <= SIZE_MAX) {
+        struct sophia_sm_source_layout l = {
+            who == PX_APP ? SOPHIA_SM_APPLICATION : SOPHIA_SM_SHELL,
+            (size_t)slots, (size_t)capacity, SIZE_MAX
+        };
+        size_t stride = shared ? SIZE_MAX : 0;
+        CHECK(sophia_sm_source_bytes(l, &stride) == total && stride == extent);
+    } else {
+        CHECK(!total);
+    }
     if (shared) {
         if (!strcmp(col[4], "reject")) {
             CHECK(!strcmp(col[5], "-") && !total && extent == SIZE_MAX);

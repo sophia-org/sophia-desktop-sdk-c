@@ -200,9 +200,16 @@ $(BUILD)/libsophia-shared-memory.a: $(SM_OBJECTS) GNUmakefile
 $(BUILD)/shared_memory_test: src/tests/shared_memory_test.c $(BUILD)/libsophia-shared-memory.a
 	$(CC) $(CPPFLAGS) $(CFLAGS) -UNDEBUG $^ $(LDFLAGS) $(LDLIBS) -o $@
 
+ifeq ($(HOST_OS),Linux)
+$(BUILD)/source_reader_test: WRAPS = -Wl,--wrap=pread -pthread
+endif
+$(BUILD)/source_reader_test: src/tests/source_reader_test.c $(BUILD)/libsophia-shared-memory.a
+	$(CC) $(CPPFLAGS) $(CFLAGS) -UNDEBUG $^ $(WRAPS) $(LDFLAGS) $(LDLIBS) -o $@
+
 .PHONY: check-shared-memory
-check-shared-memory: $(BUILD)/shared_memory_test
+check-shared-memory: $(BUILD)/shared_memory_test $(BUILD)/source_reader_test
 	$< src/tests/shared_memory_layout.tsv
+	$(BUILD)/source_reader_test
 check: check-shared-memory
 
 # Independent and shared version 1 vectors. The installed libraries and headers do not use them.

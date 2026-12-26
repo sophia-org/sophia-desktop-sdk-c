@@ -320,3 +320,13 @@ No native or performance qualification is inferred.
 
 Independent observer provisioning is covered in [launch parity](parity/launch.md#independent-grants-december-16).
 The protected peer runs separately under Sophia.
+
+## Experimental source reads
+
+The [storage library](shared-memory.md) checks the three role layouts and
+supports bounded revision 10 shell reads on Linux. The reader test covers
+admission, descriptor lifetime, sharing with a worker and failed units.
+The codec test compares the layout helper against both corpora. A host
+without this import checks geometry, refusal and descriptor cleanup.
+Session owns the live copy and cancellation tests. This archive remains
+outside the installed client libraries.
