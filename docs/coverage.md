@@ -1,5 +1,18 @@
 # Desktop SDK coverage
 
+## 9P refusals, 2026-12-26
+
+The client test compares all 23 named wire errors with literal numbers and
+checks that unlisted replies retain their full 32 bits. The policy and
+notification peers send 11 for an idle read and 35 for a terminal refusal.
+Opening a policy file can still fail with 11. The Linux handoff fixture
+checks both offer and receipt reads. The Rust clients already compare
+these replies with the wire value in `Errno::EAGAIN`.
+
+The shell and lock image readers and namespace inspection still mix
+local and remote errors in one result (Sophia t256). These tests do not
+qualify those interfaces or close the SDK parity gate.
+
 ## Clipboard v2 trial, 2026-12-18
 
 All of these run in `make check`:
