@@ -1369,3 +1369,16 @@ paragraph now says the Session's broker runs on this contract. The schema
 lists no files and is unchanged. See `spec/SHA256SUMS` for the exact bytes.
 
 62fc87fc9bdf47dd85a809872a5c1b36a9f4fc1a77d71ba2001f953e04847e43  spec/sophia-broker-files.md
+
+## Experimental shared memory, 2026-12-25
+
+`src/shared_memory` and `src/sophia_shared_memory.h` were written in this
+repository, not copied from Sophia. They come from commit
+`ca2012c317480af7c388611efa7012bb8c1f028d`. The layout cases in
+`src/tests/shared_memory_layout.tsv` match the Rust SDK's at
+`4cd7aa9c14e3b06dbf7f44f30d1ee682d5abf562`:
+
+c69bb1813567b7e28534ce1630421488a7e9e1a16a095123e5996354e498ebdf  src/tests/shared_memory_layout.tsv
+
+Rust has a Mach handoff on macOS that C lacks; see
+[API parity](parity/api.md#experimental-shared-memory-2026-12-25).

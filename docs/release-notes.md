@@ -19,6 +19,10 @@ with capability bit 21 can answer wheel movement over an indicator with one
 step (Sophia t040). WM clients can state what a step does in
 `ProjectionIndicatorStep` rows with capability bit 27.
 
+Adds experimental shared-memory storage in a separate archive that no role
+client links. On macOS it lacks the Mach handoff between separately started
+programs that the Rust SDK has; see [API parity](parity/api.md#experimental-shared-memory-2026-12-25).
+
 ## 0.9.0
 
 Release 0.9.0 provides a generic nonblocking 9P2000.L client, shell file
