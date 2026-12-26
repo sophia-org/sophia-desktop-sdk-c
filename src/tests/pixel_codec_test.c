@@ -37,6 +37,7 @@ static enum sm_px_family family(const char *name)
     if (!strcmp(name, "source")) return PX_SOURCE;
     if (!strcmp(name, "event")) return PX_EVENT;
     if (!strcmp(name, "frames")) return PX_FRAMES;
+    if (!strcmp(name, "channel")) return PX_CHANNEL_FILE;
     CHECK(!strcmp(name, "app"));
     return PX_APP_FILE;
 }
@@ -51,16 +52,41 @@ static unsigned digit(char ch)
 
 static struct sm_px_record expected(enum sm_px_family file, char *values)
 {
-    uint64_t w[18] = {0};
+    uint64_t w[21] = {0};
     size_t n = 0;
     char *p;
     struct sm_px_record r = {0};
     uint64_t *v = r.value;
     for (p = strtok(values, ","); p; p = strtok(NULL, ",")) {
-        CHECK(n < 18);
+        CHECK(n < sizeof(w) / sizeof(w[0]));
         w[n++] = number(p);
     }
     r.kind = w[0];
+    if (file == PX_CHANNEL_FILE) {
+        size_t i;
+        v[PX_SERIAL] = w[1];
+        if (r.kind == 1) {
+            CHECK(n == 21);
+            v[PX_CONNECTION] = w[2];
+            v[PX_GRANT] = w[3];
+            v[PX_CHANNEL] = w[4];
+            v[PX_MAX_SLOT_BYTES] = w[5];
+            v[PX_MAX_GRANT_BYTES] = w[6];
+            v[PX_MAX_WIDTH] = w[7];
+            v[PX_MAX_HEIGHT] = w[8];
+            v[PX_MAX_SLOTS] = w[9];
+            v[PX_HELLO_TIMEOUT_MS] = w[10];
+            v[PX_VALIDATION_TIMEOUT_MS] = w[11];
+            v[PX_ENDPOINT_LENGTH] = w[12];
+            for (i = 0; i < sizeof(r.endpoint); ++i)
+                r.endpoint[i] = (unsigned char)(w[13 + i/8] >> (8 * (i%8)));
+        } else {
+            CHECK((r.kind == 2 && n == 3) || (r.kind == 3 && n == 4));
+            v[PX_CHANNEL] = w[2];
+            v[PX_REASON] = w[3];
+        }
+        return r;
+    }
     if (file == PX_APP_FILE || file == PX_FRAMES) {
         v[PX_SERIAL] = w[1];
         if (file == PX_APP_FILE) {
@@ -157,6 +183,7 @@ static struct sm_px_record expected(enum sm_px_family file, char *values)
 static void equal(const struct sm_px_record *actual, const struct sm_px_record *want)
 {
     CHECK(actual->kind == want->kind);
+    CHECK(!memcmp(actual->endpoint, want->endpoint, sizeof(want->endpoint)));
     CHECK(!memcmp(actual->value, want->value, sizeof(want->value)));
 }
 
@@ -219,6 +246,15 @@ static void record(char **col, size_t count)
         } else {
             CHECK(!memcmp(output, untouched, sizeof(output)));
         }
+    }
+    /* Invalid name bytes, nonzero padding and an endpoint on any
+     * other kind must all fail before writing the destination. */
+    for (i = 0; i < sizeof(want.endpoint); ++i) {
+        struct sm_px_record change = want;
+        change.endpoint[i] = '/';
+        memcpy(output, untouched, sizeof(output));
+        CHECK(!sm_px_encode(who, file, &change, output, sizeof(output)));
+        CHECK(!memcmp(output, untouched, sizeof(output)));
     }
     ++positives;
 }
@@ -292,12 +328,56 @@ static size_t run(const char *path, void (*test)(char **, size_t))
     return total;
 }
 
+/* Small standalone controls for check-pixel-codec, independent of the
+ * external Sophia tables. Each body begins at byte 16 of its file. */
+static void channel_controls(void)
+{
+    unsigned char settings[160] = {
+        'S', 'A', 'W', '1', 1, [8] = 1, [16] = 2, [24] = 3, [32] = 4,
+        [40] = 8, [48] = 16, [56] = 9, [60] = 10, [64] = 2, [68] = 12,
+        [72] = 14, [76] = 3, [80] = 'a', '-', '9'
+    };
+    unsigned char ready[160] = {'S', 'A', 'W', '1', 2, [8] = 5, [16] = 4};
+    unsigned char closed[160] = {'S', 'A', 'W', '1', 3, [8] = 6, [16] = 4, [24] = 4};
+    unsigned char buf[160];
+    const unsigned char *records[] = {settings, ready, closed};
+    struct sm_px_record r;
+    size_t i;
+    row = "application pixel-channel-v1 controls";
+    for (i = 0; i < 3; ++i) {
+        CHECK(!sm_px_decode(PX_SHELL, PX_CHANNEL_FILE, records[i], 160, &r));
+        CHECK(!sm_px_decode(PX_APP, PX_FRAMES, records[i], 160, &r));
+        CHECK(sm_px_decode(PX_APP, PX_CHANNEL_FILE, records[i], 160, &r));
+        CHECK(r.kind == i + 1 && r.value[PX_CHANNEL] == 4);
+        CHECK(!sm_px_encode(PX_SHELL, PX_CHANNEL_FILE, &r, buf, sizeof(buf)));
+        CHECK(sm_px_encode(PX_APP, PX_CHANNEL_FILE, &r, buf, sizeof(buf)) == 160);
+        CHECK(!memcmp(buf, records[i], sizeof(buf)));
+    }
+    CHECK(sm_px_decode(PX_APP, PX_CHANNEL_FILE, settings, 160, &r));
+    CHECK(r.value[PX_ENDPOINT_LENGTH] == 3 && !memcmp(r.endpoint, "a-9", 3));
+    r.value[PX_ENDPOINT_LENGTH] = 64;
+    memset(r.endpoint, 'z', 64);
+    CHECK(sm_px_encode(PX_APP, PX_CHANNEL_FILE, &r, buf, sizeof(buf)) == 160);
+    CHECK(buf[143] == 'z' && buf[144] == 0);
+    r.value[PX_ENDPOINT_LENGTH] = 63;
+    CHECK(!sm_px_encode(PX_APP, PX_CHANNEL_FILE, &r, buf, sizeof(buf)));
+    r.value[PX_ENDPOINT_LENGTH] = 65;
+    CHECK(!sm_px_encode(PX_APP, PX_CHANNEL_FILE, &r, buf, sizeof(buf)));
+    memset(r.endpoint, 0, sizeof(r.endpoint));
+    for (i = 0; i <= 2; ++i) {
+        r.value[PX_ENDPOINT_LENGTH] = i;
+        memset(r.endpoint, '.', i);
+        CHECK(!sm_px_encode(PX_APP, PX_CHANNEL_FILE, &r, buf, sizeof(buf)));
+    }
+}
+
 int main(int argc, char **argv)
 {
     size_t records, layouts, admissions;
     row = "usage: pixel_codec_test records.tsv layout.tsv admission.tsv [external|shared]";
     shared = argc == 5 && !strcmp(argv[4], "shared");
     CHECK(argc == 4 || (argc == 5 && (shared || !strcmp(argv[4], "external"))));
+    channel_controls();
     records = run(argv[1], record);
     layouts = run(argv[2], geometry);
     admissions = run(argv[3], admission);

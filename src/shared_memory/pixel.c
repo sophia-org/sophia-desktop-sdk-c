@@ -85,7 +85,12 @@ static const struct shape shapes[] = {
     {PX_FRAMES, PX_OUTCOME, 80, 5, {TIMING}},
     {PX_FRAMES, PX_RELEASED, 80, 3, {SOURCE}},
     {PX_FRAMES, PX_PRESENTED, 80, 5, {TIMING}},
-    {PX_APP_FILE, PX_CREATE_REFUSED, 48, 2, {PX_REQUEST_NUMBER, PX_CAUSE}}
+    {PX_APP_FILE, PX_CREATE_REFUSED, 48, 2, {PX_REQUEST_NUMBER, PX_CAUSE}},
+    {PX_CHANNEL_FILE, PX_CHANNEL_SETTINGS, 160, 11, {EPOCHS, PX_MAX_SLOT_BYTES,
+        PX_MAX_GRANT_BYTES, PX_MAX_WIDTH, PX_MAX_HEIGHT, PX_MAX_SLOTS,
+        PX_HELLO_TIMEOUT_MS, PX_VALIDATION_TIMEOUT_MS, PX_ENDPOINT_LENGTH}},
+    {PX_CHANNEL_FILE, PX_CHANNEL_READY, 160, 1, {PX_CHANNEL}},
+    {PX_CHANNEL_FILE, PX_CHANNEL_CLOSED, 160, 2, {PX_CHANNEL, PX_REASON}}
 };
 
 static const struct shape *lookup(enum sm_px_role role, enum sm_px_family family, uint64_t kind)
@@ -93,7 +98,8 @@ static const struct shape *lookup(enum sm_px_role role, enum sm_px_family family
     size_t i;
     if (role != PX_APP && role != PX_SHELL)
         return NULL;
-    if (role == PX_SHELL && (family == PX_APP_FILE || family == PX_FRAMES ||
+    if (role == PX_SHELL && (family == PX_APP_FILE || family == PX_CHANNEL_FILE ||
+                             family == PX_FRAMES ||
                              (family == PX_CONTROL && kind == PX_RETURN)))
         return NULL;
     if (role == PX_APP && ((family == PX_CONTROL && kind == PX_SHELL_OFFER) ||
@@ -131,9 +137,47 @@ static int valid_offer(const uint64_t *v)
            v[PX_RESOURCE] && v[PX_RESOURCE_GENERATION];
 }
 
-static int valid(enum sm_px_role role, const struct shape *s, const uint64_t *v)
+static int settings(const struct shape *s)
 {
+    return s->family == PX_CHANNEL_FILE && s->kind == PX_CHANNEL_SETTINGS;
+}
+
+static int endpoint_valid(const unsigned char *name, uint64_t length)
+{
+    size_t i;
+    if (length > 64 || (length == 1 && name[0] == '.') ||
+        (length == 2 && name[0] == '.' && name[1] == '.'))
+        return 0;
+    for (i = 0; i < length; ++i) {
+        unsigned char b = name[i];
+        if (!((b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') ||
+              (b >= '0' && b <= '9') || b == '_' || b == '-' || b == '.'))
+            return 0;
+    }
+    for (; i < 64; ++i)
+        if (name[i])
+            return 0;
+    return 1;
+}
+
+static int valid(enum sm_px_role role, const struct shape *s, const struct sm_px_record *r)
+{
+    const uint64_t *v = r->value;
     int format = v[PX_FORMAT] == 1 || v[PX_FORMAT] == 2;
+    if (!endpoint_valid(r->endpoint, settings(s) ? v[PX_ENDPOINT_LENGTH] : 0))
+        return 0;
+    if (s->family == PX_CHANNEL_FILE) {
+        if (!v[PX_SERIAL] || !v[PX_CHANNEL])
+            return 0;
+        if (s->kind == PX_CHANNEL_READY)
+            return 1;
+        if (s->kind == PX_CHANNEL_CLOSED)
+            return v[PX_REASON] >= PX_PEER_DISCONNECT && v[PX_REASON] <= PX_GRANT_REVOKED;
+        return v[PX_CONNECTION] && v[PX_GRANT] && v[PX_MAX_GRANT_BYTES] &&
+               sm_px_layout(role, v[PX_MAX_SLOTS], v[PX_MAX_SLOT_BYTES], NULL) &&
+               v[PX_MAX_WIDTH] && v[PX_MAX_HEIGHT] && v[PX_HELLO_TIMEOUT_MS] &&
+               v[PX_VALIDATION_TIMEOUT_MS] && v[PX_ENDPOINT_LENGTH];
+    }
     if (s->family == PX_FRAMES)
         return v[PX_SERIAL] && valid_frame(s->kind, v);
     if (s->family == PX_APP_FILE)
@@ -182,7 +226,7 @@ static int valid(enum sm_px_role role, const struct shape *s, const uint64_t *v)
 
 static int saw(enum sm_px_family family)
 {
-    return family == PX_FRAMES || family == PX_APP_FILE;
+    return family == PX_FRAMES || family == PX_APP_FILE || family == PX_CHANNEL_FILE;
 }
 
 static const char *magic(enum sm_px_family family)
@@ -200,6 +244,8 @@ static unsigned width(enum sm_px_family family, unsigned field)
     if (!saw(family))
         return 8;
     switch (field) {
+    case PX_CONNECTION: case PX_GRANT: case PX_CHANNEL:
+    case PX_MAX_SLOT_BYTES: case PX_MAX_GRANT_BYTES:
     case PX_CONFIGURE: case PX_SLOT_GENERATION: case PX_FRAME:
     case PX_TIME: case PX_REFRESH: case PX_REQUEST_NUMBER:
         return 8;
@@ -258,10 +304,16 @@ int sm_px_decode(enum sm_px_role role, enum sm_px_family family, const void *dat
             return 0;
         at += n;
     }
+    if (settings(s)) {
+        if (at + sizeof(record.endpoint) > len)
+            return 0;
+        memcpy(record.endpoint, p + at, sizeof(record.endpoint));
+        at += sizeof(record.endpoint);
+    }
     for (; at < len; ++at)
         if (p[at])
             return 0;
-    if (!valid(role, s, record.value))
+    if (!valid(role, s, &record))
         return 0;
     *out = record;
     return 1;
@@ -277,7 +329,7 @@ size_t sm_px_encode(enum sm_px_role role, enum sm_px_family family,
     if (!record || !out)
         return 0;
     s = lookup(role, family, record->kind);
-    if (!s || s->size > room || !valid(role, s, record->value))
+    if (!s || s->size > room || !valid(role, s, record))
         return 0;
     if (saw(family)) {
         memcpy(p, "SAW1", 4);
@@ -304,6 +356,11 @@ size_t sm_px_encode(enum sm_px_role role, enum sm_px_family family,
     for (i = 0; i < PX_FIELD_COUNT; ++i)
         if (!used[i] && record->value[i])
             return 0;
+    if (settings(s)) {
+        if (at + sizeof(record->endpoint) > s->size)
+            return 0;
+        memcpy(p + at, record->endpoint, sizeof(record->endpoint));
+    }
     memcpy(out, p, s->size);
     return s->size;
 }

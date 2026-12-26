@@ -37,3 +37,19 @@ The layout table marks a refusal with `reject` and `-` in its last two
 columns. The admission table uses `reject` in its last column. Success
 requires positive byte counts. The original draft 3 and external tables
 keep their numeric zero convention.
+
+## Application channel draft
+
+Sophia 769925c1e adds the read-only file `pixel-channel-v1`. Select
+`PX_CHANNEL_FILE` on an application connection. The 160-byte Channel,
+Ready and Closed records use SAW1 framing. Channel contains fixed image
+grant ceilings. It carries no live balance or access rights. The endpoint
+is a single ASCII name with an explicit length and zero padding. A
+64-byte name has no trailing NUL. The codec copies it into the record.
+It does not open the endpoint or track the current state across reads.
+
+The Rust draft in `sophia_shell_protocol::pixel_ring` uses
+`Family::Channel`. Both drafts check the same Sophia tables in shared
+mode, including 541 new rows (29 accepted and 512 refused). The local
+test also has three literal controls for builds without Sophia's tables.
+There is no change to the pinned role protocols or host admission.
