@@ -14,16 +14,18 @@
 int sophia_ip_isb_create_bounded(uint32_t width, uint32_t height, uint64_t max_bytes, int *fd,
                                  void **pixels, size_t *bytes)
 {
-#ifdef __linux__
+#if defined(__linux__) || defined(__APPLE__)
     uint64_t n = (uint64_t)width * height;
-    void *map;
-    int file, saved;
     /* Every bound is checked before anything is allocated. The size must fit
      * size_t, a pointer difference across the mapping and a file offset. */
     if (!fd || !pixels || !bytes || !width || !height || width > UINT32_MAX / 4 ||
         n > UINT64_MAX / 4 || n * 4 > (uint64_t)SIZE_MAX || n * 4 > (uint64_t)PTRDIFF_MAX ||
         n * 4 > (uint64_t)INT64_MAX || n * 4 > max_bytes)
         return SOPHIA_IPR_ARGUMENT;
+#endif
+#ifdef __linux__
+    void *map;
+    int file, saved;
     n *= 4;
     file = memfd_create("sophia-image", MFD_CLOEXEC | MFD_ALLOW_SEALING);
     if (file < 0)

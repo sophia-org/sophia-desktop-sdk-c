@@ -22,7 +22,11 @@
 
 static unsigned fd_count(void)
 {
+#ifdef __APPLE__
+    DIR *d = opendir("/dev/fd");
+#else
     DIR *d = opendir("/proc/self/fd");
+#endif
     unsigned n = 0;
     assert(d);
     while (readdir(d))
@@ -31,6 +35,7 @@ static unsigned fd_count(void)
     return n;
 }
 
+#ifndef __APPLE__
 /* Mappings of ISB memfds in this process. */
 static unsigned map_count(void)
 {
@@ -44,10 +49,14 @@ static unsigned map_count(void)
     fclose(maps);
     return n;
 }
+#endif
 
 static void bounds_are_checked_before_allocation(void)
 {
-    unsigned fds = fd_count(), maps = map_count();
+    unsigned fds = fd_count();
+#ifndef __APPLE__
+    unsigned maps = map_count();
+#endif
     void *pixels = (void *)&fds;
     size_t bytes = 7;
     int fd = -7;
@@ -75,13 +84,23 @@ static void bounds_are_checked_before_allocation(void)
                                             &bytes) == SOPHIA_IPR_ARGUMENT);
     }
     assert(fd == -7 && pixels == (void *)&fds && bytes == 7);
+#ifdef __APPLE__
+    assert(sophia_ip_isb_create_bounded(4, 2, 32, &fd, &pixels, &bytes) == SOPHIA_IPR_REFUSED);
+    assert(errno == ENOTSUP);
+    assert(sophia_ip_isb_create(4, 2, &fd, &pixels, &bytes) == SOPHIA_IPR_REFUSED);
+    assert(errno == ENOTSUP);
+    assert(fd == -7 && pixels == (void *)&fds && bytes == 7);
+    assert(fd_count() == fds);
+#else
     assert(fd_count() == fds && map_count() == maps);
     assert(sophia_ip_isb_create_bounded(4, 2, 32, &fd, &pixels, &bytes) == SOPHIA_IPR_OK);
     assert(bytes == 32);
     assert(sophia_ip_isb_finish(fd, pixels, bytes) == SOPHIA_IPR_OK);
     close(fd);
+#endif
 }
 
+#ifndef __APPLE__
 static void exact_pixels_and_length_survive_sealing(void)
 {
     uint8_t pattern[24], back[25];
@@ -236,9 +255,13 @@ static void unbounded_create_is_hardened(void)
     assert((fcntl(fd, F_GET_SEALS) & SEALS) == SEALS);
     close(fd);
 }
+#endif
 
 int main(void)
 {
+#ifdef __APPLE__
+    bounds_are_checked_before_allocation();
+#else
     every_outcome_releases_what_it_created();
     bounds_are_checked_before_allocation();
     exact_pixels_and_length_survive_sealing();
@@ -247,6 +270,7 @@ int main(void)
     fork_holds_no_writable_alias(0);
     fork_holds_no_writable_alias(1);
     unbounded_create_is_hardened();
+#endif
     puts("isb_mapped_test: ok");
     return 0;
 }
