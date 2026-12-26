@@ -10,7 +10,8 @@
  * Only these explicit entry points, given negotiated revision 9, accept
  * either value; r10 also admits ImageBegin receipts for optional DMA-BUF. Each one is validated by the legacy codec with one
  * legal stand-in value, then the r9 value is restored.
- * Revision 10 alone also carries FocusedLabels (kind 8) and announces it. */
+ * Revision 10 alone also carries FocusedLabels (kind 8) and announces it, and
+ * carries WheelSteps and IndicatorStep (kinds 59 and 282) with the receipt. */
 #define STATUS_AT (SOPHIA_SF_HEADER_BYTES + 40)
 #define REASON_AT (SOPHIA_SF_HEADER_BYTES + 42)
 #define STATUS_BYTES (SOPHIA_SF_HEADER_BYTES + 56)
@@ -32,9 +33,17 @@ static int extended_receipt(uint16_t revision, uint16_t kind, uint16_t candidate
     if (revision == SOPHIA_SFT_REVISION)
         return candidate_kind == SOPHIA_SF_KIND_IMAGE_BEGIN ||
                (candidate_kind >= SOPHIA_SFT_OPEN && candidate_kind <= SOPHIA_SFT_COMMIT);
+    if (revision == SOPHIA_SF_REVISION_OWNED_RING && candidate_kind == SOPHIA_SF_INDICATOR_STEP)
+        return 1;
     return (revision == SOPHIA_SF_REVISION_IMAGE_CHANNEL ||
             revision == SOPHIA_SF_REVISION_OWNED_RING) &&
            candidate_kind == SOPHIA_SF_KIND_IMAGE_BEGIN;
+}
+
+static int workspace_wheel(uint16_t revision, uint64_t kind)
+{
+    return revision == SOPHIA_SF_REVISION_OWNED_RING &&
+           (kind == SOPHIA_SF_WHEEL_STEPS || kind == SOPHIA_SF_INDICATOR_STEP);
 }
 
 static int labels_published(uint16_t revision, uint16_t kind, uint16_t object_kind)
@@ -76,6 +85,8 @@ int sophia_sf_decode_revision(const void *src, size_t bytes, uint16_t revision,
     if (revision == SOPHIA_SF_REVISION_OWNED_RING && bytes >= SOPHIA_SF_HEADER_BYTES &&
         sf_get(b + 6, 2) == SOPHIA_SF_FOCUSED_LABELS)
         return sf_focused_labels_decode(b, bytes, out);
+    if (bytes >= SOPHIA_SF_HEADER_BYTES && workspace_wheel(revision, sf_get(b + 6, 2)))
+        return sf_workspace_wheel_decode(b, bytes, out);
     if (bytes == STATUS_BYTES &&
         r9_rejection(revision, (uint16_t)sf_get(b + 6, 2), (uint16_t)sf_get(b + STATUS_AT, 2),
                      (uint16_t)sf_get(b + REASON_AT, 2))) {
@@ -119,6 +130,8 @@ int sophia_sf_encode_revision(void *dst, size_t capacity, uint16_t revision,
     }
     if (revision == SOPHIA_SF_REVISION_OWNED_RING && r->header.kind == SOPHIA_SF_FOCUSED_LABELS)
         return sf_focused_labels_encode(dst, capacity, r, written);
+    if (workspace_wheel(revision, r->header.kind))
+        return sf_workspace_wheel_encode(dst, capacity, r, written);
     copy = *r;
     if (r->header.kind == SOPHIA_SF_RESOURCE_STATUS &&
         r9_rejection(revision, r->header.kind, r->value.resource_status.status,

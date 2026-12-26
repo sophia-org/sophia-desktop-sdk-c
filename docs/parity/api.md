@@ -297,6 +297,21 @@ pinned from Sophia with hash `9863d29e`.
   built by `make build/text_peer`. No host run has used it yet.
 - Rust parity is not recorded here yet.
 
+## Workspace wheel, 2026-12-25
+
+A revision 10 bar granted capability bit 21 receives whole wheel steps over its
+presented targets and may answer one with an indicator step (Sophia t040).
+
+- C puts this event's acknowledgement in `wheel_steps.ack`. The caller sets its
+  disposition and transaction, then submits INDICATOR_STEP and ACTION_ACK, in
+  that order, in one `sophia_ss_submit` group. Rust builds the same pair with
+  `enqueue_wheel_response`, which also refuses a step for a stale event. C
+  leaves that rule to the caller; Session enforces it either way.
+- Both SDKs refuse the event, the submission and its receipt at every other
+  revision and without bit 21.
+- `src/tests/shell_workspace_wheel_test.c` holds the byte fixtures, which match
+  the Rust SDK's `shell_files_workspace_wheel.rs`.
+
 ## Focused-window labels, 2026-12-25
 
 A revision 10 bar granted capability bit 22 receives one optional label for

@@ -14,6 +14,10 @@ Adds `SOPHIA_SF_FOCUSED_LABELS`, the focused-window labels a revision 10 bar
 receives with capability bit 22 (Sophia t043). `struct sophia_ss` has grown, so
 C consumers and foreign-language bindings must be rebuilt with the new headers.
 
+Adds `SOPHIA_SF_WHEEL_STEPS` and `SOPHIA_SF_INDICATOR_STEP`: a revision 10 bar
+with capability bit 21 can answer wheel movement over an indicator with one
+step (Sophia t040).
+
 ## 0.9.0
 
 Release 0.9.0 provides a generic nonblocking 9P2000.L client, shell file

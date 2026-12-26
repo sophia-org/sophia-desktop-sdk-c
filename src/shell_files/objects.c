@@ -6,6 +6,12 @@ int sf_session_focused_labels(const struct sophia_sf_client *c)
            c->welcome.selected_revision == SOPHIA_SF_REVISION_OWNED_RING &&
            (c->welcome.capabilities & SOPHIA_SF_CAP_FOCUSED_LABEL);
 }
+int sf_session_workspace_wheel(const struct sophia_sf_client *c)
+{
+    return c->profile == SOPHIA_SF_BAR && c->negotiated &&
+           c->welcome.selected_revision == SOPHIA_SF_REVISION_OWNED_RING &&
+           (c->welcome.capabilities & SOPHIA_SF_CAP_WORKSPACE_WHEEL);
+}
 int sophia_sf_client_object(struct sophia_sf_client *c, uint16_t kind, uint64_t generation,
                             uint64_t qid)
 {

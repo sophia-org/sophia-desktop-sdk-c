@@ -31,6 +31,8 @@ int sf_session_candidate_allowed(const struct sophia_sf_client *c, uint16_t kind
 {
     if (kind >= SOPHIA_SFT_OPEN && kind <= SOPHIA_SFT_COMMIT)
         return sf_session_frame(c);
+    if (kind == SOPHIA_SF_INDICATOR_STEP)
+        return sf_session_workspace_wheel(c);
     if (kind == SOPHIA_SF_RESOURCE_BEGIN || kind == SOPHIA_SF_RESOURCE_END)
         return 0;
     if (kind <= SOPHIA_SF_NEGOTIATE || kind > SOPHIA_SF_DESCRIPTOR_LAUNCHER_ACTIVATION_ACK)
@@ -48,6 +50,8 @@ int sf_session_event_allowed(const struct sophia_sf_client *c, const struct soph
         return sf_session_frame(c) &&
             !(r->header.kind == SOPHIA_SFT_OUTCOME && r->value.frame.outcome.candidate.kind == 1 &&
               (c->welcome.capabilities & SOPHIA_SFT_TERMINAL_ONLY_CAPABILITY));
+    if (r->header.kind == SOPHIA_SF_WHEEL_STEPS)
+        return sf_session_workspace_wheel(c);
     /* Edge has no catalog, indicators, launcher or descriptor feeds: a host
      * that publishes one, or sends their events, fails the session. */
     if (c->profile == SOPHIA_SF_EDGE)
