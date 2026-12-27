@@ -80,6 +80,11 @@ static int switch_ring(struct growth *g, const struct sophia_app_result *r)
     g->other = old;
     /* Pending presentations are keyed by frame across the whole window.
      * The previous slot has already been released. */
+    /* Growth only. The last answered size fits this larger ring.
+     * Never carry over the old slot's damage baseline. */
+    g->active->answered = old->answered;
+    g->active->answered_width = old->answered_width;
+    g->active->answered_height = old->answered_height;
     memcpy(g->active->pending, old->pending, sizeof old->pending);
     memset(old->pending, 0, sizeof old->pending);
     struct sm_px_record cmd = {.kind = PX_DISCARD};

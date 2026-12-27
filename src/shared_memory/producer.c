@@ -187,7 +187,8 @@ int sm_px_reconfigure(struct sm_px_producer *p, struct sm_px_configure config)
 {
     if (!p || p->phase != READY)
         return SOPHIA_SM_INVALID;
-    if (config.window != p->window || config.serial <= p->configure)
+    if (config.window != p->window || config.serial <= p->configure ||
+        config.serial <= p->configure_floor)
         return SOPHIA_SM_STALE;
     if (!config.width || !config.height || !config.scale)
         return SOPHIA_SM_INVALID;
@@ -198,8 +199,24 @@ int sm_px_reconfigure(struct sm_px_producer *p, struct sm_px_configure config)
     p->width = (uint32_t)w;
     p->height = (uint32_t)h;
     p->configure = config.serial;
-    p->configure_accepted = 0;
     p->patch_slot_plus_one = 0;
+    return SOPHIA_SM_OK;
+}
+
+int sm_px_resume_answered(struct sm_px_producer *p)
+{
+    if (!p || p->phase != READY || !p->answered)
+        return SOPHIA_SM_STALE;
+    for (unsigned i = 0; i < p->slots; ++i)
+        if (p->slot[i].frame)
+            return SOPHIA_SM_BUSY;
+    if (p->configure != p->answered) {
+        p->configure_floor = p->configure;
+        p->configure = p->answered;
+        p->width = p->answered_width;
+        p->height = p->answered_height;
+        p->patch_slot_plus_one = 0;
+    }
     return SOPHIA_SM_OK;
 }
 
@@ -347,7 +364,7 @@ static int draw(struct sm_px_producer *p, uint32_t slot, uint64_t frame, struct 
         r.value[PX_Y] = damage->y;
         r.value[PX_DAMAGE_WIDTH] = damage->width;
         r.value[PX_DAMAGE_HEIGHT] = damage->height;
-        if (!sm_px_damage(&r, !p->configure_accepted))
+        if (!sm_px_damage(&r, p->configure != p->answered))
             return SOPHIA_SM_INVALID;
     }
     r.value[PX_RING] = p->ring;
@@ -365,6 +382,8 @@ static int draw(struct sm_px_producer *p, uint32_t slot, uint64_t frame, struct 
         return SOPHIA_SM_CHANGED;
     __atomic_store_n(view.word, little(s->generation), __ATOMIC_RELEASE);
     s->configure = p->configure;
+    s->width = p->width;
+    s->height = p->height;
     s->frame = p->last_frame = frame;
     memcpy(offer, bytes, 80);
     return SOPHIA_SM_OK;
@@ -429,8 +448,11 @@ int sm_px_receipt(struct sm_px_producer *p, const void *data, size_t n, struct s
         if (i == p->slots || p->slot[i].result)
             return SOPHIA_SM_STALE;
         p->slot[i].result = v[PX_RESULT];
-        if (v[PX_RESULT] == 4 && p->slot[i].configure == p->configure)
-            p->configure_accepted = 1;
+        if (v[PX_RESULT] == 4) {
+            p->answered = p->slot[i].configure;
+            p->answered_width = p->slot[i].width;
+            p->answered_height = p->slot[i].height;
+        }
     } else if (r.kind == PX_RELEASED) {
         if (v[PX_RING] != p->ring || v[PX_SLOT] >= p->slots)
             return SOPHIA_SM_STALE;

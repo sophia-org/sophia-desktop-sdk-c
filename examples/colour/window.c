@@ -15,7 +15,7 @@ struct window {
     struct controls controls;
     struct sm_px_configure latest;
     struct view queue[QUEUE];
-    unsigned count, painted;
+    unsigned count, painted, accepted_colour;
     uint64_t frame, retry, closing;
     unsigned backoff;
     int pending_write, retiring;
@@ -52,18 +52,25 @@ static int draw(struct window *w)
     struct sm_px_producer *p = w->growth.active;
     if (w->closing || !w->count || w->pending_write || !sm_px_free(p, SLOT))
         return 0;
+    /* The resize was refused. Input tagged with it still changes the
+     * last answered image. Never retry the refused request for input. */
     while (w->count && w->queue[0].size.serial == w->growth.refused) {
+        if (p->answered && w->queue[0].colour != w->accepted_colour)
+            break;
         --w->count;
         memmove(w->queue, w->queue + 1, w->count * sizeof w->queue[0]);
     }
     if (!w->count)
         return 0;
     struct view view = w->queue[0];
-    if (!fits(p, &view.size, p->capacity))
+    int fallback = view.size.serial == w->growth.refused;
+    if (fallback && sm_px_resume_answered(p))
+        return -1;
+    if (!fallback && !fits(p, &view.size, p->capacity))
         return grow(&w->growth, view.size);
     --w->count;
     memmove(w->queue, w->queue + 1, w->count * sizeof view);
-    if (view.size.serial != p->configure && sm_px_reconfigure(p, view.size))
+    if (!fallback && view.size.serial != p->configure && sm_px_reconfigure(p, view.size))
         return -1;
     /* A solid colour changes every pixel, or none after coalescing. */
     int same = sm_px_patch_base(p, SLOT) == w->frame && view.colour == w->painted;
@@ -86,6 +93,9 @@ static int receipt(struct window *w, const struct sophia_app_result *r)
     if (sm_px_receipt(w->growth.active, r->data, r->bytes, &record))
         return -1;
     const uint64_t *v = record.value;
+    /* This client waits for Released before painting the next frame. */
+    if (record.kind == PX_OUTCOME && v[PX_RESULT] == 4)
+        w->accepted_colour = w->painted;
     /* A presentation may free the last answer place. */
     if (record.kind == PX_PRESENTED && w->growth.stage == ASKING && w->growth.retry)
         w->growth.retry = now_ms();

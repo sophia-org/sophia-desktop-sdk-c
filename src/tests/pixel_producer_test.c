@@ -573,10 +573,12 @@ static void resize(void)
     for (size_t i = 0; i < sizeof invalid / sizeof *invalid; ++i)
         assert(sm_px_reconfigure(&p, invalid[i]) == SOPHIA_SM_INVALID);
     assert(p.width == 540 && p.height == 352 && p.configure == 11);
+    assert(sm_px_resume_answered(&p) == SOPHIA_SM_STALE);
     assert(!sm_px_reconfigure(&p, c));
     assert(!sm_px_free(&p, 1));
     struct sm_px_record r;
     assert(!sm_px_receipt(&p, wire[ACCEPTED], 80, &r));
+    assert(sm_px_resume_answered(&p) == SOPHIA_SM_BUSY);
     assert(sm_px_not_admitted(&p, 1, 13) == SOPHIA_SM_STALE);
     assert(!sm_px_receipt(&p, wire[RELEASED], 80, &r));
     bytes = BYTES;
@@ -590,6 +592,18 @@ static void resize(void)
     assert(!sm_px_not_admitted(&p, 1, 14) && sm_px_free(&p, 1));
     assert(!sm_px_draw(&p, 1, 15, v, sized, &bytes, out));
     assert(p.slot[1].generation == 6);
+
+    /* The late acceptance belongs to 11, even though 20 was current.
+     * Both stale attempts spent generations. Neither answered a size. */
+    assert(!sm_px_not_admitted(&p, 1, 15));
+    assert(!sm_px_resume_answered(&p));
+    assert(!sm_px_patch_base(&p, 1));
+    assert(sm_px_reconfigure(&p, c) == SOPHIA_SM_STALE);
+    bytes = 540 * 352 * 4;
+    assert(!sm_px_draw(&p, 1, 16, v, sized, &bytes, out));
+    assert(sm_px_decode(PX_APP, PX_FRAMES, out, 80, &r));
+    assert(r.value[PX_CONFIGURE] == 11 && r.value[PX_WIDTH] == 540 &&
+           r.value[PX_HEIGHT] == 352 && r.value[PX_SLOT_GENERATION] == 8);
     free(buf);
 }
 

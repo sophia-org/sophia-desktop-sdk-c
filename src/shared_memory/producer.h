@@ -15,6 +15,7 @@ struct sm_px_configure {
 
 struct sm_px_slot {
     uint64_t generation, frame, result, configure;
+    uint32_t width, height;
 };
 
 /* The caller must have an approved launch and a fresh opt-in to both
@@ -35,7 +36,9 @@ struct sm_px_producer {
     uint32_t width, height, slots;
     size_t capacity, extent, source_bytes;
     struct sm_px_slot slot[4];
-    unsigned phase, started, configure_accepted, patch_slot_plus_one;
+    unsigned phase, started, patch_slot_plus_one;
+    uint64_t answered, configure_floor;
+    uint32_t answered_width, answered_height;
     unsigned char *mapping;
 };
 
@@ -66,6 +69,8 @@ int sm_px_request_max(struct sm_px_producer *, const void *ready, size_t, struct
 int sm_px_retry_exact(struct sm_px_producer *, const void *refusal, size_t,
                       uint64_t next, int *retry, unsigned char out[96]);
 int sm_px_reconfigure(struct sm_px_producer *, struct sm_px_configure);
+/* Select only the last accepted geometry after all offers settle. */
+int sm_px_resume_answered(struct sm_px_producer *);
 int sm_px_bind(struct sm_px_producer *, const void *grant, size_t, const void *source, size_t);
 /* Consume one authenticated Session handle on every path. Match both
  * records before mapping. On success send out once, then wait for Ready.
