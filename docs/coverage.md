@@ -1,5 +1,26 @@
 # Desktop SDK coverage
 
+## Private ring replacement checks
+
+A fresh request can make one smaller attempt on a matching pre-grant
+budget refusal. Use two slots at the exact configured size only if this
+reduces capacity or the effective slot count. Continue on the old ring
+until the new Ready. Order all events for a window, even after switching
+rings. Only a confirmed return makes memory eligible for reuse on the
+same connection. Preserve the source geometry and slot generations.
+The active ring supplies the window's latest frame and receipt numbers.
+
+Use `sm_px_replace` once the replacement is ready. Pass late frame
+records to `sm_px_receipt_pair` until the earlier ring has no receipts
+left. Zero-initialize each producer and kept source. Never copy a
+producer or kept source. The kept source owns the original mapping from
+`sm_px_finish_return` through `sm_px_claim_ready`. Drop it and the
+producers on channel loss.
+
+The receipt transcripts exercise the SDK's part on external storage.
+The two Linux joined tests use separate issuer and producer processes.
+They do not enable this policy in a normal launch or qualify a host.
+
 ## Native windows in the draft application client
 
 The caller owns the fd and buffers. Start with `sophia_app_connect` and
@@ -44,6 +65,27 @@ The client drops a window with its events file open. On the fresh connection
 the old name is absent and two Create requests get `NoPixelPath`.
 Both connections use test admission.
 
+### Sizing a fresh application ring
+
+`sm_px_request_growth` is an optional alternative to asking for the exact
+image size or the channel maximum. It rounds the scaled image plus the
+4,096-byte slot header up to a power of two, starting at 1 MiB. It removes
+the header from the requested pixel capacity and caps the result at the
+channel limit. A Configure outside the limits is refused. Session may
+still refuse the request. The caller chooses the slot count.
+
+The native example asks for two slots. It keeps a ring as long as the
+image fits and jumps straight to the required step on growth. A pre-grant
+budget refusal allows one smaller request with a new number. If both
+requests fail, the client keeps the previous mapping and picture. With
+no earlier ring it retires the window.
+
+The C example keeps both producer objects at fixed addresses.
+It waits for the last release before replacing the writer. On Ready it
+discards the old ring and fills the whole new image. A late Presented
+still belongs to its original frame. Discard frees no source charge on
+this host. The wire format and host permissions stay the same.
+
 ### Native colour window
 
 This Linux example asks for one 540 by 352 window. Space and a primary
@@ -62,8 +104,17 @@ the desktop session.** It selects [application pixels v2](../spec/sophia-applica
 before any pixel walk, sends Hello and waits for Ready before Create.
 Only Session may admit a reviewed installed build. There is no fallback.
 
-The client asks for three slots at the channel's maximum capacity and can
-use two. It draws a full BGRA image on the first Configure, on a colour
+If the first event is End, the client reports its cause and reads the
+matching Retired. It sends no Ack, Retire or ring request in this case.
+
+The local reply timer starts when the RingRequest write succeeds. It
+allows Session's validation interval plus one second for delivery. This
+does not extend Session's deadline. A deadline refusal (reason 3) leaves
+the existing picture and mapping intact. Only an unadmitted RingRequest
+backs off to one second. Reading Presented may free an answer place
+and lets the client try sooner.
+
+The client uses the sizing policy above. It draws a full BGRA image on the first Configure, on a colour
 change and on resize. It keeps one outstanding offer and reads input while
 waiting for receipts. It reuses the slot only after the matching Released.
 On backpressure it resends the same Offer. The local queue keeps at most
@@ -152,7 +203,7 @@ Feed replies from this window in order. Stop on malformed or stale input.
 
 The caller owns deadlines and cancellation. Stop writing and drop the state
 on an uncertain write, disconnect, channel close, ring refusal or revocation.
-A new connection starts from scratch. This first path has no partial damage,
+A new connection starts from scratch. The first-frame fixture covers no partial damage,
 returned storage, ring replacement or host admission. The 12 rows in
 `first-frame.tsv` cover a synthetic grant and a full frame. They do not
 establish that an image was displayed.

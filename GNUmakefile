@@ -117,6 +117,10 @@ check-files: $(addprefix $(BUILD)/,$(FILE_TESTS))
 $(BUILD)/shell_startup_peer: src/tests/shell_startup_peer.c $(LIBRARIES)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -UNDEBUG $< -L$(BUILD) -lsophia-desktop -lsophia-9p $(LDFLAGS) $(LDLIBS) -o $@
 # A test owner supplies an admitted socket. Software readback only.
+# Linux supplied 9P and image socket test only. Never installed.
+$(BUILD)/application_rings_peer: src/tests/application_rings_peer.c $(LIBRARIES) $(BUILD)/libsophia-shared-memory.a
+	$(CC) $(CPPFLAGS) $(CFLAGS) $< -L$(BUILD) -lsophia-desktop -lsophia-9p -lsophia-shared-memory $(LDFLAGS) $(LDLIBS) -o $@
+
 $(BUILD)/application_colour_peer: src/tests/application_colour_peer.c $(LIBRARIES)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -UNDEBUG $< -L$(BUILD) -lsophia-desktop -lsophia-9p $(LDFLAGS) $(LDLIBS) -o $@
 # Run only inside the native application launch fixture.
@@ -212,14 +216,18 @@ endif
 $(BUILD)/source_reader_test: src/tests/source_reader_test.c $(BUILD)/libsophia-shared-memory.a
 	$(CC) $(CPPFLAGS) $(CFLAGS) -UNDEBUG $^ $(WRAPS) $(LDFLAGS) $(LDLIBS) -o $@
 
+$(BUILD)/pixel_handoff_test: src/tests/pixel_handoff_test.c $(BUILD)/libsophia-shared-memory.a
+	$(CC) $(CPPFLAGS) $(CFLAGS) -UNDEBUG $^ $(LDFLAGS) $(LDLIBS) -o $@
+
 $(BUILD)/pixel_producer_test: src/tests/pixel_producer_test.c $(BUILD)/libsophia-shared-memory.a
 	$(CC) $(CPPFLAGS) $(CFLAGS) -UNDEBUG $^ $(LDFLAGS) $(LDLIBS) -o $@
 
 .PHONY: check-shared-memory
-check-shared-memory: $(BUILD)/shared_memory_test $(BUILD)/source_reader_test $(BUILD)/pixel_producer_test
+check-shared-memory: $(BUILD)/shared_memory_test $(BUILD)/source_reader_test $(BUILD)/pixel_producer_test $(BUILD)/pixel_handoff_test
 	$< src/tests/shared_memory_layout.tsv
 	$(BUILD)/source_reader_test
 	$(BUILD)/pixel_producer_test src/tests/pixel/first-frame.tsv
+	$(BUILD)/pixel_handoff_test src/tests/pixel/handoff.tsv
 check: check-shared-memory
 
 # The desktop client uses the version 1 byte codec. Storage stays in the experimental archive.
@@ -236,7 +244,7 @@ check-pixel-codec: $(BUILD)/pixel_codec_test
 check-shared-memory: check-pixel-codec
 
 # Explicit launch only. This executable is never installed by the SDK.
-COLOUR_SRC = examples/colour/main.c examples/colour/colour.c examples/colour/window.c
+COLOUR_SRC = examples/colour/main.c examples/colour/colour.c examples/colour/window.c examples/colour/growth.c
 $(BUILD)/sophia-colour-c: $(COLOUR_SRC) examples/colour/colour.h $(LIBRARIES) $(BUILD)/libsophia-shared-memory.a
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(COLOUR_SRC) -L$(BUILD) -lsophia-desktop -lsophia-9p -lsophia-shared-memory $(LDFLAGS) $(LDLIBS) -o $@
 

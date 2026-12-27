@@ -74,6 +74,124 @@ static void dimensions(void)
     }
 }
 
+/* The two SDKs check the same fresh requests against the first-frame bytes.
+ * A zero expected capacity denotes an invalid Configure. */
+static void growth(void)
+{
+    const struct {
+        uint32_t w, h, scale, ceiling, expected;
+    } cases[] = {
+        {1, 1, 1, 4, 4},
+        {540, 352, 120, 33177600, 1044480},
+        {540, 352, 180, 33177600, 2093056},
+        {540, 352, 120, 760320, 760320},
+        {540, 352, 120, 760316, 0},
+        {1024, 255, 120, 33177600, 1044480},
+        {1024, 256, 120, 33177600, 2093056},
+        {1024, 511, 120, 33177600, 2093056},
+        {1024, 512, 120, 33177600, 4190208},
+        {1024, 1023, 120, 33177600, 4190208},
+        {1024, 1024, 120, 33177600, 8384512},
+        {1920, 1080, 120, 33177600, 8384512},
+        {2560, 1440, 120, 33177600, 16773120},
+        {3840, 2160, 120, 33177600, 33177600},
+        {3841, 1, 120, 33177600, 0},
+        {1, 2161, 120, 33177600, 0},
+        {1, 1, 0, 33177600, 0},
+        {UINT32_MAX, UINT32_MAX, UINT32_MAX, 33177600, 0},
+    };
+    for (size_t i = 0; i < sizeof cases / sizeof cases[0]; ++i) {
+        struct sm_px_configure c = {0xa1, 11, cases[i].w, cases[i].h, cases[i].scale};
+        unsigned char settings[160];
+        memcpy(settings, wire[SETTINGS], sizeof settings);
+        for (unsigned j = 0; j < 8; ++j)
+            settings[40 + j] = (unsigned char)((uint64_t)cases[i].ceiling >> (8 * j));
+        for (int v2 = 0; v2 <= 1; ++v2) {
+            struct sm_px_producer p = {0};
+            unsigned char out[96], expected[96];
+            if (v2)
+                assert(!sm_px_accept_stall_and_session_loss_v2(&p, settings, 160, out));
+            else
+                assert(!sm_px_settings(&p, settings, 160, out));
+            uint32_t slots = v2 ? 2 : 3;
+            memset(out, 0xaa, sizeof out);
+            int rc = sm_px_request_growth(&p, wire[CHANNEL], 160, c, 7, slots, out);
+            if (!cases[i].expected) {
+                assert(rc == SOPHIA_SM_INVALID && !p.request && out[0] == 0xaa);
+                continue;
+            }
+            assert(!rc && p.capacity == cases[i].expected && p.slots == 2);
+            memcpy(expected, wire[REQUEST], sizeof expected);
+            expected[7] = v2 ? '2' : '1';
+            expected[56] = (unsigned char)slots;
+            for (unsigned j = 0; j < 8; ++j)
+                expected[64 + j] = (unsigned char)((uint64_t)cases[i].expected >> (8 * j));
+            assert(!memcmp(out, expected, sizeof out));
+        }
+    }
+}
+
+static void retry_exact(void)
+{
+    /* A reason 2 applies to the original geometry, not to a smaller request.
+     * Mode 0 reduces capacity, 1 reduces slots, 2 is effectively minimal. */
+    for (int version = 1; version <= 2; version++)
+        for (int mode = 0; mode < 3; mode++)
+            for (int reason = 1; reason <= 5; reason++) {
+                struct sm_px_producer p = {0};
+                unsigned char settings[160], grant[120], source[72], out[96], expected[96],
+                              refused[120] = {0};
+                memcpy(settings, wire[SETTINGS], 160);
+                settings[64] = mode == 1 ? 3 : 2;
+                if (version == 1)
+                    assert(!sm_px_settings(&p, settings, 160, out));
+                else
+                    assert(!sm_px_accept_stall_and_session_loss_v2(&p, settings, 160, out));
+                assert(!(mode ? sm_px_request : sm_px_request_growth)(
+                    &p, wire[CHANNEL], 160, config, 7, 3, out));
+                memcpy(grant, wire[GRANT], 120);
+                memcpy(source, wire[SOURCE], 72);
+                grant[7] = source[7] = '0' + version;
+                memcpy(refused, grant, 40);
+                refused[8] = 3;
+                refused[56] = 8;
+                refused[64] = 7;
+                refused[104] = (unsigned char)reason;
+                memset(out, 0xaa, sizeof out);
+                int retry = -1;
+                refused[16]++;
+                assert(sm_px_retry_exact(&p, refused, 120, 8, &retry, out) == SOPHIA_SM_STALE);
+                refused[16]--;
+                refused[64]++;
+                assert(sm_px_retry_exact(&p, refused, 120, 8, &retry, out) == SOPHIA_SM_STALE);
+                refused[64]--;
+                assert(retry == -1 && out[0] == 0xaa);
+                if (reason <= 2 && mode != 2)
+                    assert(sm_px_retry_exact(&p, refused, 120, 7, &retry, out) == SOPHIA_SM_STALE);
+                assert(!sm_px_retry_exact(&p, refused, 120, 8, &retry, out));
+                if (reason > 2 || mode == 2) {
+                    assert(!retry && out[0] == 0xaa);
+                    assert(sm_px_bind(&p, grant, 120, source, 72) == SOPHIA_SM_INVALID);
+                    continue;
+                }
+                memcpy(expected, wire[REQUEST], 96);
+                expected[7] = grant[7];
+                expected[40] = 8;
+                expected[56] = 2;
+                assert(retry && !memcmp(out, expected, 96));
+                grant[64] = 8;
+                grant[56] = 8;
+                assert(sm_px_bind(&p, grant, 120, source, 72) == SOPHIA_SM_STALE);
+                grant[56] = 9;
+                struct sm_px_producer again = p;
+                assert(!sm_px_bind(&p, grant, 120, source, 72));
+                refused[56] = 9;
+                refused[64] = 8;
+                assert(!sm_px_retry_exact(&again, refused, 120, 9, &retry, out) && !retry);
+            }
+}
+
+
 static void prepare(struct sm_px_producer *p)
 {
     unsigned char out[96];
@@ -388,6 +506,8 @@ int main(int argc, char **argv)
     v2_shape();
     v2_admission();
     dimensions();
+    growth();
+    retry_exact();
     resize();
     session_writer();
     struct sm_px_producer p = {0};

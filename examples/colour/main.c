@@ -141,10 +141,10 @@ static int pixel(enum sophia_app_file file, uint64_t window, struct sophia_app_r
 
 /* Accept exactly one complete packet and one close-on-exec descriptor.
  * Account for padding in CMSG_SPACE, which can fit more than one fd. */
-static int source(unsigned char bytes[72])
+int source(unsigned char bytes[72], uint64_t end)
 {
     struct pollfd p = {session.image, POLLIN, 0};
-    if (wait_until(&p, 1, deadline) != 1 || p.revents != POLLIN)
+    if (wait_until(&p, 1, end) != 1 || p.revents != POLLIN)
         return -1;
     union { struct cmsghdr align; unsigned char bytes[CMSG_SPACE(sizeof(int))]; } control;
     struct iovec iov = {bytes, 72};
@@ -188,6 +188,7 @@ static int hello(struct sophia_app_result *ready)
         open_file(SOPHIA_APP_PIXEL_CHANNEL, 0) || pixel(SOPHIA_APP_PIXEL_CHANNEL, 0, &r) ||
         sm_px_accept_stall_and_session_loss_v2(producer, r.data, r.bytes, packet))
         return -1;
+    session.settings = r;
     char leaf[65] = {0};
     const struct sm_px_record *c = &producer->channel;
     memcpy(leaf, c->endpoint, c->value[PX_ENDPOINT_LENGTH]);
@@ -199,7 +200,18 @@ static int hello(struct sophia_app_result *ready)
     return pixel(SOPHIA_APP_PIXEL_CHANNEL, 0, ready);
 }
 
-static int create(void)
+static int read_retired(uint64_t w, unsigned cause)
+{
+    struct sophia_app_result answer;
+    if (sophia_app_read(&session.app, 0) || expect(SOPHIA_APP_MAIN, SOPHIA_APP_READ, &answer) ||
+        answer.record.kind != SOPHIA_APP_RETIRED || answer.record.window != w ||
+        (cause && answer.record.cause != cause))
+        return -1;
+    report("COLOUR retired window=%" PRIu64 " cause=%u", w, answer.record.cause);
+    return 0;
+}
+
+static int create(int *ended)
 {
     struct sophia_app_client *app = &session.app;
     struct sophia_app_result r;
@@ -210,14 +222,30 @@ static int create(void)
     uint64_t w = r.record.window;
     if (open_file(SOPHIA_APP_LABEL, w) || sophia_app_label(app, w, "colour", "Colour C") ||
         expect(SOPHIA_APP_LABEL, SOPHIA_APP_WRITE, NULL) || open_file(SOPHIA_APP_EVENTS, w) ||
-        sophia_app_read(app, w) || expect(SOPHIA_APP_EVENTS, SOPHIA_APP_READ, &r) ||
-        r.record.kind != SOPHIA_APP_CONFIGURE)
+        sophia_app_read(app, w) || expect(SOPHIA_APP_EVENTS, SOPHIA_APP_READ, &r))
         return -1;
     const struct sophia_app_record *e = &r.record;
+    if (e->kind == SOPHIA_APP_END) {
+        report("COLOUR close serial=%" PRIu64 " reason=End cause=%u", e->serial, e->cause);
+        *ended = 1;
+        deadline = now_ms() + 5000;
+        return read_retired(w, e->cause);
+    }
+    if (e->kind != SOPHIA_APP_CONFIGURE)
+        return -1;
     session.first = (struct sm_px_configure){w, e->serial, e->width, e->height, e->scale};
     report("COLOUR configure serial=%" PRIu64 " width=%u height=%u scale=%u",
            e->serial, e->width, e->height, e->scale);
     return sophia_app_ack(app, w, e->serial) || expect(SOPHIA_APP_EVENTS, SOPHIA_APP_WRITE, NULL);
+}
+
+static int retire_unallocated(uint64_t w, const char *reason)
+{
+    report("COLOUR close reason=%s", reason);
+    deadline = now_ms() + 5000;
+    if (sophia_app_retire(&session.app, w) || expect(SOPHIA_APP_MAIN, SOPHIA_APP_WRITE, NULL))
+        return -1;
+    return read_retired(w, 0);
 }
 
 static int ring(const struct sophia_app_result *ready)
@@ -227,27 +255,34 @@ static int ring(const struct sophia_app_result *ready)
     unsigned char request[96], record[72], mapped[56];
     struct sophia_app_result answer;
     struct sm_px_record event;
-    if (sm_px_request_max(producer, ready->data, ready->bytes, session.first, 7, 3, request)) {
-        report("COLOUR close reason=outside_grant");
-        if (sophia_app_retire(&session.app, w) || expect(SOPHIA_APP_MAIN, SOPHIA_APP_WRITE, NULL) ||
-            sophia_app_read(&session.app, 0) || expect(SOPHIA_APP_MAIN, SOPHIA_APP_READ, &answer) ||
-            answer.record.kind != SOPHIA_APP_RETIRED || answer.record.window != w)
-            return -1;
-        report("COLOUR retired window=%" PRIu64 " cause=%u", w, answer.record.cause);
-        return 0;
-    }
+    session.ready = *ready;
+    if (sm_px_request_growth(producer, ready->data, ready->bytes, session.first, 7, PREFERENCE, request))
+        return retire_unallocated(w, "outside_grant");
     if (open_file(SOPHIA_APP_PIXEL_RING, w) || open_file(SOPHIA_APP_FRAMES, w))
         return -1;
-    report("COLOUR request slots=3 capacity=%zu", producer->capacity);
     uint64_t start = now_ms();
-    deadline = start + producer->channel.value[PX_VALIDATION_TIMEOUT_MS];
-    if (sophia_app_write_pixel(&session.app, SOPHIA_APP_PIXEL_RING, w, request, sizeof request) ||
-        expect(SOPHIA_APP_PIXEL_RING, SOPHIA_APP_WRITE, NULL) ||
-        pixel(SOPHIA_APP_PIXEL_RING, w, &answer) ||
-        !sm_px_decode_version(PX_V2, PX_APP, PX_EVENT, answer.data, answer.bytes, &event) ||
-        event.kind != PX_GRANTED)
-        return -1;
-    int fd = source(record);
+    uint64_t stop = deadline;
+    for (;;) {
+        report("COLOUR request slots=%u capacity=%zu", producer->slots, producer->capacity);
+        deadline = stop;
+        if (sophia_app_write_pixel(&session.app, SOPHIA_APP_PIXEL_RING, w, request, sizeof request) ||
+            expect(SOPHIA_APP_PIXEL_RING, SOPHIA_APP_WRITE, NULL))
+            return -1;
+        deadline = now_ms() + producer->channel.value[PX_VALIDATION_TIMEOUT_MS] + RING_DELIVERY_MS;
+        if (deadline > stop)
+            deadline = stop;
+        if (pixel(SOPHIA_APP_PIXEL_RING, w, &answer) ||
+            !sm_px_decode_version(PX_V2, PX_APP, PX_EVENT, answer.data, answer.bytes, &event))
+            return -1;
+        if (event.kind == PX_GRANTED)
+            break;
+        int retry = 0;
+        if (sm_px_retry_exact(producer, answer.data, answer.bytes, 8, &retry, request))
+            return -1;
+        if (!retry)
+            return retire_unallocated(w, "ring_refused");
+    }
+    int fd = source(record, deadline);
     if (fd < 0 || sm_px_bind_fd(producer, answer.data, answer.bytes, record, sizeof record, fd, mapped) ||
         sophia_app_write_pixel(&session.app, SOPHIA_APP_PIXEL_RING, w, mapped, sizeof mapped) ||
         expect(SOPHIA_APP_PIXEL_RING, SOPHIA_APP_WRITE, NULL) ||
@@ -268,14 +303,16 @@ int main(int argc, char **argv)
         if (!hello(&ready)) {
             stage = "Create";
             deadline = now_ms() + 15000;
-            if (!create()) {
+            int ended = 0;
+            if (!create(&ended)) {
                 stage = "ring or window";
-                status = ring(&ready);
+                status = ended ? 0 : ring(&ready);
             }
         }
     }
     if (status)
         report("COLOUR failed %s", stage);
+    sm_px_drop(&session.spare);
     sm_px_drop(&session.producer);
     sophia_app_cancel(&session.app);
     if (relay.storage)
