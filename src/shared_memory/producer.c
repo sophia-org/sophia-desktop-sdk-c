@@ -198,6 +198,8 @@ int sm_px_reconfigure(struct sm_px_producer *p, struct sm_px_configure config)
     p->width = (uint32_t)w;
     p->height = (uint32_t)h;
     p->configure = config.serial;
+    p->configure_accepted = 0;
+    p->patch_slot_plus_one = 0;
     return SOPHIA_SM_OK;
 }
 
@@ -315,8 +317,14 @@ int sm_px_free(const struct sm_px_producer *p, uint32_t slot)
     return p && p->phase == READY && slot < p->slots && !p->slot[slot].frame;
 }
 
+uint64_t sm_px_patch_base(const struct sm_px_producer *p, uint32_t slot)
+{
+    return sm_px_free(p, slot) && p->patch_slot_plus_one == slot + 1 ? p->last_frame : 0;
+}
+
 static int draw(struct sm_px_producer *p, uint32_t slot, uint64_t frame, struct sm_px_view view,
-               sm_px_fill fill, void *context, unsigned char offer[80])
+                const struct sm_px_rect *damage, sm_px_fill fill, void *context,
+                unsigned char offer[80])
 {
     if (!p || !fill || !offer || p->phase != READY || slot >= p->slots || frame <= p->last_frame ||
         !view.word || (uintptr_t)view.word % 8 || !view.pixels || view.offset != p->extent * slot ||
@@ -334,6 +342,14 @@ static int draw(struct sm_px_producer *p, uint32_t slot, uint64_t frame, struct 
     r.value[PX_CONFIGURE] = p->configure;
     r.value[PX_WIDTH] = r.value[PX_DAMAGE_WIDTH] = p->width;
     r.value[PX_HEIGHT] = r.value[PX_DAMAGE_HEIGHT] = p->height;
+    if (damage) {
+        r.value[PX_X] = damage->x;
+        r.value[PX_Y] = damage->y;
+        r.value[PX_DAMAGE_WIDTH] = damage->width;
+        r.value[PX_DAMAGE_HEIGHT] = damage->height;
+        if (!sm_px_damage(&r, !p->configure_accepted))
+            return SOPHIA_SM_INVALID;
+    }
     r.value[PX_RING] = p->ring;
     r.value[PX_SLOT] = slot;
     r.value[PX_SLOT_GENERATION] = s->generation + 2;
@@ -341,12 +357,14 @@ static int draw(struct sm_px_producer *p, uint32_t slot, uint64_t frame, struct 
     if (sm_px_encode(PX_APP, PX_FRAMES, &r, bytes, 80) != 80)
         return SOPHIA_SM_INVALID;
     p->started = 1;
+    p->patch_slot_plus_one = 0;
     s->generation += 2;
     __atomic_store_n(view.word, little(s->generation - 1), __ATOMIC_RELAXED);
     __atomic_thread_fence(__ATOMIC_SEQ_CST);
     if (!fill(context, view.pixels, (size_t)p->width * p->height * 4))
         return SOPHIA_SM_CHANGED;
     __atomic_store_n(view.word, little(s->generation), __ATOMIC_RELEASE);
+    s->configure = p->configure;
     s->frame = p->last_frame = frame;
     memcpy(offer, bytes, 80);
     return SOPHIA_SM_OK;
@@ -357,18 +375,41 @@ int sm_px_draw(struct sm_px_producer *p, uint32_t slot, uint64_t frame, struct s
 {
     if (p && p->mapping)
         return SOPHIA_SM_INVALID;
-    return draw(p, slot, frame, view, fill, context, offer);
+    return draw(p, slot, frame, view, NULL, fill, context, offer);
 }
 
-int sm_px_draw_mapped(struct sm_px_producer *p, uint32_t slot, uint64_t frame, sm_px_fill fill,
-                      void *context, unsigned char offer[80])
+int sm_px_draw_with_damage(struct sm_px_producer *p, uint32_t slot, uint64_t frame,
+                           struct sm_px_view view, struct sm_px_rect damage, sm_px_fill fill,
+                           void *context, unsigned char offer[80])
+{
+    if (p && p->mapping)
+        return SOPHIA_SM_INVALID;
+    return draw(p, slot, frame, view, &damage, fill, context, offer);
+}
+
+static int draw_mapped(struct sm_px_producer *p, uint32_t slot, uint64_t frame,
+                       const struct sm_px_rect *damage, sm_px_fill fill, void *context,
+                       unsigned char offer[80])
 {
     if (!p || !p->mapping || p->phase != READY || slot >= p->slots)
         return SOPHIA_SM_INVALID;
     size_t at = slot * p->extent;
     unsigned char *header = p->mapping + at;
     struct sm_px_view view = {at, (uint64_t *)(void *)header, header + SM_PX_HEADER_BYTES, p->capacity};
-    return draw(p, slot, frame, view, fill, context, offer);
+    return draw(p, slot, frame, view, damage, fill, context, offer);
+}
+
+int sm_px_draw_mapped(struct sm_px_producer *p, uint32_t slot, uint64_t frame, sm_px_fill fill,
+                      void *context, unsigned char offer[80])
+{
+    return draw_mapped(p, slot, frame, NULL, fill, context, offer);
+}
+
+int sm_px_draw_mapped_with_damage(struct sm_px_producer *p, uint32_t slot, uint64_t frame,
+                                  struct sm_px_rect damage, sm_px_fill fill, void *context,
+                                  unsigned char offer[80])
+{
+    return draw_mapped(p, slot, frame, &damage, fill, context, offer);
 }
 
 int sm_px_receipt(struct sm_px_producer *p, const void *data, size_t n, struct sm_px_record *out)
@@ -388,6 +429,8 @@ int sm_px_receipt(struct sm_px_producer *p, const void *data, size_t n, struct s
         if (i == p->slots || p->slot[i].result)
             return SOPHIA_SM_STALE;
         p->slot[i].result = v[PX_RESULT];
+        if (v[PX_RESULT] == 4 && p->slot[i].configure == p->configure)
+            p->configure_accepted = 1;
     } else if (r.kind == PX_RELEASED) {
         if (v[PX_RING] != p->ring || v[PX_SLOT] >= p->slots)
             return SOPHIA_SM_STALE;
@@ -400,6 +443,12 @@ int sm_px_receipt(struct sm_px_producer *p, const void *data, size_t n, struct s
             if (i == p->slots + 2)
                 return SOPHIA_SM_BUSY;
             p->pending[i] = s->frame;
+            if (s->configure == p->configure && s->frame == p->last_frame) {
+                p->patch_slot_plus_one = (unsigned)v[PX_SLOT] + 1;
+                for (unsigned j = 0; j < p->slots; ++j)
+                    if (&p->slot[j] != s && p->slot[j].frame)
+                        p->patch_slot_plus_one = 0;
+            }
         }
         s->frame = 0;
         s->result = 0;

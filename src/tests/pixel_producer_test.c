@@ -249,6 +249,100 @@ static int abandon(void *context, unsigned char *image, size_t n)
     return 0;
 }
 
+static int patch_tile(void *context, unsigned char *image, size_t n)
+{
+    assert(n == BYTES && (*(const unsigned char *)context & 1));
+    for (unsigned y = 29; y < 93; ++y)
+        memset(image + (810 * y + 17) * 4, 42, 64 * 4);
+    return 1;
+}
+
+static void damage_after_acceptance(void)
+{
+    const struct sm_px_rect small = {17, 29, 64, 64};
+    const struct sm_px_rect empty = {810, 528, 0, 0};
+    const struct sm_px_rect full = {0, 0, 810, 528};
+    struct sm_px_configure newer = config;
+    newer.serial++;
+    unsigned char *pixels = malloc(BYTES);
+    assert(pixels);
+    for (unsigned scenario = 0; scenario < 5; ++scenario) {
+        struct sm_px_producer p = {0};
+        prepare(&p);
+        uint64_t word = 0;
+        struct sm_px_view v = {EXTENT, &word, pixels, BYTES};
+        unsigned char out[80], outcome[80];
+        struct sm_px_record record;
+        assert(sm_px_draw_with_damage(&p, 1, 13, v, small, abandon, NULL, out) ==
+               SOPHIA_SM_INVALID);
+        assert(!word && sm_px_free(&p, 1));
+        assert(!sm_px_draw_with_damage(&p, 1, 13, v, full, fill, &word, out));
+        assert(!memcmp(out, wire[OFFER], 80));
+        memcpy(outcome, wire[ACCEPTED], 80);
+        if (scenario == 1) {
+            outcome[24] = 3; /* refused */
+            outcome[28] = 1;
+        } else if (scenario == 2) {
+            /* Same size, new Configure. The old result arrives late. */
+            assert(!sm_px_reconfigure(&p, newer));
+        }
+        assert(!sm_px_receipt(&p, outcome, 80, &record));
+        assert(!sm_px_receipt(&p, wire[RELEASED], 80, &record));
+        if (scenario == 3)
+            assert(!sm_px_reconfigure(&p, newer));
+        const struct sm_px_rect invalid[] = {
+            {747, 29, 64, 64}, {17, 465, 64, 64}, {UINT32_MAX, 0, 1, 1},
+            {0, 1, 0, UINT32_MAX}, {811, 528, 0, 0}
+        };
+        for (size_t i = 0; i < sizeof invalid / sizeof *invalid; ++i)
+            assert(sm_px_draw_with_damage(&p, 1, 14, v, invalid[i], abandon, NULL, out) ==
+                   SOPHIA_SM_INVALID);
+        assert(!sm_px_patch_base(&p, 0));
+        assert(sm_px_patch_base(&p, 1) == (scenario == 0 || scenario == 4 ? 13u : 0u));
+        if (scenario == 4) {
+            assert(sm_px_draw_with_damage(&p, 1, 14, v, small, abandon, NULL, out) ==
+                   SOPHIA_SM_CHANGED);
+            assert(!sm_px_patch_base(&p, 1));
+            assert(!sm_px_draw(&p, 1, 14, v, fill, &word, out));
+            assert(p.slot[1].generation == 6);
+            continue;
+        }
+        if (scenario) {
+            assert(sm_px_draw_with_damage(&p, 1, 14, v, empty, abandon, NULL, out) ==
+                   SOPHIA_SM_INVALID);
+            assert(sm_px_draw_with_damage(&p, 1, 14, v, small, abandon, NULL, out) ==
+                   SOPHIA_SM_INVALID);
+            assert(!sm_px_draw(&p, 1, 14, v, fill, &word, out));
+        } else {
+            assert(!sm_px_draw_with_damage(&p, 1, 14, v, small, patch_tile, &word, out));
+            for (unsigned j = 0; j < BYTES; ++j) {
+                unsigned x = j / 4 % 810, y = j / 4 / 810;
+                assert(pixels[j] == ((x >= 17 && x < 81 && y >= 29 && y < 93) ? 42 : 255));
+            }
+            unsigned char expected[80];
+            memcpy(expected, wire[OFFER], 80);
+            expected[8] = 14;
+            memset(expected + 32, 0, 16);
+            expected[32] = 17;
+            expected[36] = 29;
+            expected[40] = expected[44] = 64;
+            expected[56] = 4;
+            assert(!memcmp(out, expected, 80));
+            assert(sm_px_decode(PX_APP, PX_FRAMES, out, 80, &record));
+            assert(record.value[PX_X] == 17 && record.value[PX_Y] == 29 &&
+                   record.value[PX_DAMAGE_WIDTH] == 64 && record.value[PX_DAMAGE_HEIGHT] == 64);
+            assert(!sm_px_not_admitted(&p, 1, 14));
+            assert(!sm_px_patch_base(&p, 1));
+            assert(!sm_px_draw_with_damage(&p, 1, 15, v, empty, fill, &word, out));
+            assert(sm_px_decode(PX_APP, PX_FRAMES, out, 80, &record));
+            assert(record.value[PX_X] == 810 && record.value[PX_Y] == 528 &&
+                   !record.value[PX_DAMAGE_WIDTH] && !record.value[PX_DAMAGE_HEIGHT]);
+        }
+        assert(p.slot[1].generation == (scenario ? 4 : 6));
+    }
+    free(pixels);
+}
+
 static void consumed(int fd)
 {
     assert(fcntl(fd, F_GETFD) == -1 && errno == EBADF);
@@ -508,6 +602,7 @@ int main(int argc, char **argv)
     dimensions();
     growth();
     retry_exact();
+    damage_after_acceptance();
     resize();
     session_writer();
     struct sm_px_producer p = {0};

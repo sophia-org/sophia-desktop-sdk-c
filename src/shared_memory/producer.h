@@ -14,7 +14,7 @@ struct sm_px_configure {
 };
 
 struct sm_px_slot {
-    uint64_t generation, frame, result;
+    uint64_t generation, frame, result, configure;
 };
 
 /* The caller must have an approved launch and a fresh opt-in to both
@@ -35,7 +35,7 @@ struct sm_px_producer {
     uint32_t width, height, slots;
     size_t capacity, extent, source_bytes;
     struct sm_px_slot slot[4];
-    unsigned phase, started;
+    unsigned phase, started, configure_accepted, patch_slot_plus_one;
     unsigned char *mapping;
 };
 
@@ -97,6 +97,22 @@ int sm_px_draw(struct sm_px_producer *, uint32_t slot, uint64_t frame, struct sm
                sm_px_fill, void *context, unsigned char offer[80]);
 int sm_px_draw_mapped(struct sm_px_producer *, uint32_t slot, uint64_t frame, sm_px_fill,
                       void *context, unsigned char offer[80]);
+/* Damage describes changes since the last admitted offer, in buffer pixels.
+ * Leave a complete image. A partial or empty rectangle requires an accepted
+ * frame for this Configure. Invalid rectangles never call the fill function. */
+/* A nonzero result identifies the accepted and released last frame in
+ * this slot and Configure. Preserve the mapping and the pixels outside
+ * the change. With external storage the caller must keep the same bytes. */
+uint64_t sm_px_patch_base(const struct sm_px_producer *, uint32_t slot);
+struct sm_px_rect {
+    uint32_t x, y, width, height;
+};
+int sm_px_draw_with_damage(struct sm_px_producer *, uint32_t slot, uint64_t frame,
+                           struct sm_px_view, struct sm_px_rect, sm_px_fill, void *context,
+                           unsigned char offer[80]);
+int sm_px_draw_mapped_with_damage(struct sm_px_producer *, uint32_t slot, uint64_t frame,
+                                  struct sm_px_rect, sm_px_fill, void *context,
+                                  unsigned char offer[80]);
 /* Feed this window's frames in order. Only the matching Released after
  * Outcome frees a slot. Presented remains independent of later slot uses. */
 int sm_px_receipt(struct sm_px_producer *, const void *, size_t, struct sm_px_record *out);

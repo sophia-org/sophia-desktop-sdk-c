@@ -165,9 +165,84 @@ static void cross(FILE *f)
     assert(!sm_px_replace(&b, &c));
     assert(c.last_serial == b.last_serial && c.last_frame == 14);
     struct sm_px_view small = {c.extent, &a_memory.word, a_memory.pixels, c.capacity};
+    /* Reuse keeps A's generation but cannot inherit either picture. */
+    assert(!sm_px_patch_base(&c, 1));
+    struct sm_px_rect empty = {0};
+    assert(sm_px_draw_with_damage(&c, 1, 15, small, empty, paint, NULL, offer) ==
+           SOPHIA_SM_INVALID);
     assert(sm_px_draw(&c, 1, 14, small, paint, NULL, offer));
     assert(!sm_px_draw(&c, 1, 15, small, paint, NULL, offer));
     assert(offer[56] == 4);
+}
+
+/* A and B both use slot 1. Delay A's presentation until B has already
+ * patched its first complete picture. Only B's exact release ends that draw. */
+static int last_pixel(void *unused, unsigned char *image, size_t bytes)
+{
+    (void)unused;
+    assert(bytes == 810 * 528 * 4 && image[bytes - 4] == 3);
+    image[bytes - 4] = 1;
+    return 1;
+}
+
+static void late_picture(FILE *f, int withdrawn, int refused)
+{
+    load(f, "cross");
+    struct sm_px_producer a = {0}, b = {0};
+    struct sm_px_record r;
+    struct sm_px_kept kept = {0};
+    fresh(&a, 0);
+    frame(&a, &a_memory, 13, 6);
+    assert(!sm_px_receipt(&a, rows[7], 80, &r));
+    fresh(&b, 1);
+    assert(!sm_px_replace(&a, &b));
+    struct sm_px_view v = {b.extent, &b_memory.word, b_memory.pixels, b.capacity};
+    struct sm_px_rect d = {809, 527, 1, 1};
+    unsigned char offer[80];
+    assert(sm_px_draw_with_damage(&b, 1, 14, v, d, last_pixel, NULL, offer) == SOPHIA_SM_INVALID);
+    frame(&b, &b_memory, 14, 17);
+    returned(&a, &kept, 18);
+    assert(!sm_px_receipt_pair(&a, &b, rows[20], 80, &r));
+    assert(!sm_px_receipt_pair(&a, &b, rows[21], 80, &r));
+    assert(!sm_px_patch_base(&b, 1) && !sm_px_free(&b, 1));
+    assert(!sm_px_receipt_pair(&a, &b, rows[25], 80, &r));
+    assert(sm_px_patch_base(&b, 1) == 14 && !sm_px_patch_base(&b, 0));
+    assert(!sm_px_draw_with_damage(&b, 1, 15, v, d, last_pixel, NULL, offer));
+    assert(!sm_px_patch_base(&b, 1));
+    assert(sm_px_decode(PX_APP, PX_FRAMES, offer, 80, &r));
+    assert(r.value[PX_X] == 809 && r.value[PX_Y] == 527 &&
+           r.value[PX_DAMAGE_WIDTH] == 1 && r.value[PX_DAMAGE_HEIGHT] == 1 &&
+           r.value[PX_RING] == 38 && r.value[PX_SLOT_GENERATION] == 4);
+
+    if (withdrawn) {
+        memset(rows[26] + 24, 0, 56);
+        rows[26][24] = 2;
+        rows[26][28] = 1;
+    }
+    for (unsigned i = 26; i <= 27; ++i) {
+        assert(!sm_px_receipt_pair(&a, &b, rows[i], 80, &r));
+        assert(!sm_px_free(&b, 1) && !sm_px_patch_base(&b, 1));
+    }
+    rows[21][8] = 7;
+    rows[21][16] = 15;
+    if (refused) {
+        rows[21][24] = 3;
+        rows[21][28] = 3;
+    }
+    assert(!sm_px_receipt_pair(&a, &b, rows[21], 80, &r));
+    rows[25][8] = 8;
+    assert(sm_px_receipt_pair(&a, &b, rows[25], 80, &r) == SOPHIA_SM_STALE);
+    assert(!sm_px_free(&b, 1) && !sm_px_patch_base(&b, 1));
+    rows[25][24] = 4;
+    assert(!sm_px_receipt_pair(&a, &b, rows[25], 80, &r));
+    assert(sm_px_free(&b, 1) && sm_px_patch_base(&b, 1) == (refused ? 0u : 15u));
+    rows[27][8] = 9;
+    rows[27][16] = 15;
+    assert(sm_px_receipt_pair(&a, &b, rows[27], 80, &r) ==
+           (refused ? SOPHIA_SM_STALE : SOPHIA_SM_OK));
+    for (size_t i = 0; i < 810 * 528 * 4; ++i)
+        assert(b_memory.pixels[i] == (i == 810 * 528 * 4 - 4 ? 1 : 3));
+    sm_px_drop_kept(&kept);
 }
 
 static void refuse(FILE *f)
@@ -182,6 +257,7 @@ static void refuse(FILE *f)
     int retry = 0;
     assert(!sm_px_retry_exact(&b, rows[11], 120, 9, &retry, out));
     assert(retry && b.capacity == 810*528*4 && b.slots == 2 && b.request == 9);
+    assert(sm_px_patch_base(&a, 1) == 13);
     frame(&a, &a_memory, 14, 12);
     drain(&a, 13);
 }
@@ -272,6 +348,9 @@ int main(int argc, char **argv)
     FILE *f = fopen(argv[1], "r");
     assert(f);
     cross(f);
+    for (int withdrawn = 0; withdrawn <= 1; ++withdrawn)
+        for (int refused = 0; refused <= 1; ++refused)
+            late_picture(f, withdrawn, refused);
     refuse(f);
     reuse(f);
     end_case(f, "timeout");

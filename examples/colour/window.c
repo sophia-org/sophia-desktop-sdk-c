@@ -15,7 +15,7 @@ struct window {
     struct controls controls;
     struct sm_px_configure latest;
     struct view queue[QUEUE];
-    unsigned count;
+    unsigned count, painted;
     uint64_t frame, retry, closing;
     unsigned backoff;
     int pending_write, retiring;
@@ -39,6 +39,14 @@ static int submit(struct window *w)
 
 static int fits(const struct sm_px_producer *, const struct sm_px_configure *, size_t);
 
+static int unchanged(void *context, unsigned char *pixels, size_t bytes)
+{
+    (void)context;
+    (void)pixels;
+    (void)bytes;
+    return 1;
+}
+
 static int draw(struct window *w)
 {
     struct sm_px_producer *p = w->growth.active;
@@ -57,9 +65,14 @@ static int draw(struct window *w)
     memmove(w->queue, w->queue + 1, w->count * sizeof view);
     if (view.size.serial != p->configure && sm_px_reconfigure(p, view.size))
         return -1;
+    /* A solid colour changes every pixel, or none after coalescing. */
+    int same = sm_px_patch_base(p, SLOT) == w->frame && view.colour == w->painted;
+    struct sm_px_rect d = {0, 0, same ? 0 : p->width, same ? 0 : p->height};
     if (w->frame == UINT64_MAX ||
-        sm_px_draw_mapped(p, SLOT, ++w->frame, paint, &view.colour, w->offer))
+        sm_px_draw_mapped_with_damage(p, SLOT, ++w->frame, d, same ? unchanged : paint,
+                                      &view.colour, w->offer))
         return -1;
+    w->painted = view.colour;
     report("COLOUR frame frame=%" PRIu64 " configure=%" PRIu64 " width=%u height=%u colour=%u",
            w->frame, p->configure, p->width, p->height, view.colour);
     w->pending_write = 1;
