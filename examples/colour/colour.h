@@ -34,7 +34,7 @@ struct growth {
     struct sophia_app_result grant;
     uint64_t number, refused, deadline, retry;
     unsigned backoff;
-    enum { IDLE, ASKING, SOURCE, VALIDATING, DISCARDING } stage;
+    enum { IDLE, ASKING, SOURCE, VALIDATING, REFUSAL_ONLY, DISCARDING } stage;
     unsigned char command[96];
     size_t bytes;
 };

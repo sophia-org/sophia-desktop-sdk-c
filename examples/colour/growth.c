@@ -111,6 +111,13 @@ int growth_reply(struct growth *g, const struct sophia_app_result *r, int status
     if (status) {
         if (r->op != SOPHIA_APP_WRITE)
             return -1;
+        if (r->remote_error == SOPHIA_9P_ESTALE && g->stage == VALIDATING) {
+            /* Validation may have expired before RingMapped. Read the
+             * refusal once on the original deadline. Never retry the map. */
+            g->stage = REFUSAL_ONLY;
+            return sophia_app_read_pixel(&g->session->app, SOPHIA_APP_PIXEL_RING,
+                                         g->active->window);
+        }
         if (r->remote_error == SOPHIA_9P_ESTALE && g->stage == DISCARDING) {
             finish(g);
             return 0;
@@ -162,7 +169,7 @@ int growth_reply(struct growth *g, const struct sophia_app_result *r, int status
                 ++g->number;
                 return request(g);
             }
-        } else if (g->stage != VALIDATING) {
+        } else if (g->stage != VALIDATING && g->stage != REFUSAL_ONLY) {
             return -1;
         }
         g->refused = next->configure;

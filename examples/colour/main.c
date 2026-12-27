@@ -111,6 +111,9 @@ static int login(void)
     return sophia_app_init(&session.app, &role, sophia_la_root(&auth));
 }
 
+/* The walk reached windows/ but the window name was gone. No new fid exists. */
+enum { WINDOW_MISSING = 1 };
+
 /* Startup is sequential. After RingReady, events and frame replies overlap. */
 static int expect(enum sophia_app_file file, enum sophia_app_op op, struct sophia_app_result *out)
 {
@@ -121,6 +124,15 @@ static int expect(enum sophia_app_file file, enum sophia_app_op op, struct sophi
         if (now_ms() >= deadline || sophia_9p_service(&role, 65536))
             return -1;
         int r = sophia_app_next(&session.app, out);
+        if (!r && op == SOPHIA_APP_OPEN && out->op == SOPHIA_APP_PARTIAL_WALK &&
+            out->file == file && out->window && out->walked == 1)
+            return WINDOW_MISSING;
+        if (r == SOPHIA_9P_REMOTE && out->file == file && out->op == op) {
+            if (file == SOPHIA_APP_MAIN && op == SOPHIA_APP_WRITE &&
+                out->remote_error == SOPHIA_9P_ENOENT)
+                return SOPHIA_9P_ENOENT;
+            return out->remote_error == SOPHIA_9P_ESTALE ? SOPHIA_9P_ESTALE : -1;
+        }
         if (r != SOPHIA_9P_AGAIN)
             return r == 0 && out->file == file && out->op == op ? 0 : -1;
         struct pollfd p = interest(&role);
@@ -131,7 +143,9 @@ static int expect(enum sophia_app_file file, enum sophia_app_op op, struct sophi
 
 static int open_file(enum sophia_app_file file, uint64_t window)
 {
-    return sophia_app_open(&session.app, file, window) || expect(file, SOPHIA_APP_OPEN, NULL);
+    if (sophia_app_open(&session.app, file, window))
+        return -1;
+    return expect(file, SOPHIA_APP_OPEN, NULL);
 }
 
 static int pixel(enum sophia_app_file file, uint64_t window, struct sophia_app_result *r)
@@ -211,6 +225,23 @@ static int read_retired(uint64_t w, unsigned cause)
     return 0;
 }
 
+static int confirm_end(uint64_t w, unsigned cause)
+{
+    deadline = now_ms() + 5000;
+    return read_retired(w, cause);
+}
+
+static int identify(uint64_t w)
+{
+    int rc = open_file(SOPHIA_APP_LABEL, w);
+    if (rc)
+        return rc;
+    if (sophia_app_label(&session.app, w, "colour", "Colour C"))
+        return -1;
+    rc = expect(SOPHIA_APP_LABEL, SOPHIA_APP_WRITE, NULL);
+    return rc ? rc : open_file(SOPHIA_APP_EVENTS, w);
+}
+
 static int create(int *ended)
 {
     struct sophia_app_client *app = &session.app;
@@ -220,32 +251,56 @@ static int create(int *ended)
         expect(SOPHIA_APP_MAIN, SOPHIA_APP_READ, &r) || r.record.kind != SOPHIA_APP_CREATED)
         return -1;
     uint64_t w = r.record.window;
-    if (open_file(SOPHIA_APP_LABEL, w) || sophia_app_label(app, w, "colour", "Colour C") ||
-        expect(SOPHIA_APP_LABEL, SOPHIA_APP_WRITE, NULL) || open_file(SOPHIA_APP_EVENTS, w) ||
-        sophia_app_read(app, w) || expect(SOPHIA_APP_EVENTS, SOPHIA_APP_READ, &r))
+    int rc = identify(w);
+    if (rc == WINDOW_MISSING || rc == SOPHIA_9P_ESTALE) {
+        *ended = 1;
+        return confirm_end(w, 0);
+    }
+    if (rc || sophia_app_read(app, w) || expect(SOPHIA_APP_EVENTS, SOPHIA_APP_READ, &r))
         return -1;
     const struct sophia_app_record *e = &r.record;
     if (e->kind == SOPHIA_APP_END) {
         report("COLOUR close serial=%" PRIu64 " reason=End cause=%u", e->serial, e->cause);
         *ended = 1;
-        deadline = now_ms() + 5000;
-        return read_retired(w, e->cause);
+        return confirm_end(w, e->cause);
     }
     if (e->kind != SOPHIA_APP_CONFIGURE)
         return -1;
     session.first = (struct sm_px_configure){w, e->serial, e->width, e->height, e->scale};
     report("COLOUR configure serial=%" PRIu64 " width=%u height=%u scale=%u",
            e->serial, e->width, e->height, e->scale);
-    return sophia_app_ack(app, w, e->serial) || expect(SOPHIA_APP_EVENTS, SOPHIA_APP_WRITE, NULL);
+    if (sophia_app_ack(app, w, e->serial))
+        return -1;
+    rc = expect(SOPHIA_APP_EVENTS, SOPHIA_APP_WRITE, NULL);
+    if (rc != SOPHIA_9P_ESTALE)
+        return rc;
+    *ended = 1;
+    return confirm_end(w, 0);
 }
 
 static int retire_unallocated(uint64_t w, const char *reason)
 {
     report("COLOUR close reason=%s", reason);
     deadline = now_ms() + 5000;
-    if (sophia_app_retire(&session.app, w) || expect(SOPHIA_APP_MAIN, SOPHIA_APP_WRITE, NULL))
+    if (sophia_app_retire(&session.app, w))
+        return -1;
+    /* Policy can close the window first. Either way app-v1 owes one Retired. */
+    int rc = expect(SOPHIA_APP_MAIN, SOPHIA_APP_WRITE, NULL);
+    if (rc && rc != SOPHIA_9P_ENOENT)
         return -1;
     return read_retired(w, 0);
+}
+
+/* A stale read on the first ring can precede End on the events file.
+ * Only a matching Retired completes startup without a window. */
+static int first_answer(uint64_t w, struct sophia_app_result *answer)
+{
+    if (sophia_app_read_pixel(&session.app, SOPHIA_APP_PIXEL_RING, w))
+        return -1;
+    int rc = expect(SOPHIA_APP_PIXEL_RING, SOPHIA_APP_READ, answer);
+    if (rc != SOPHIA_9P_ESTALE)
+        return rc;
+    return confirm_end(w, 0) ? -1 : 1;
 }
 
 static int ring(const struct sophia_app_result *ready)
@@ -258,21 +313,30 @@ static int ring(const struct sophia_app_result *ready)
     session.ready = *ready;
     if (sm_px_request_growth(producer, ready->data, ready->bytes, session.first, 7, PREFERENCE, request))
         return retire_unallocated(w, "outside_grant");
-    if (open_file(SOPHIA_APP_PIXEL_RING, w) || open_file(SOPHIA_APP_FRAMES, w))
+    int opened = open_file(SOPHIA_APP_PIXEL_RING, w);
+    if (!opened)
+        opened = open_file(SOPHIA_APP_FRAMES, w);
+    if (opened == WINDOW_MISSING || opened == SOPHIA_9P_ESTALE)
+        return confirm_end(w, 0);
+    if (opened)
         return -1;
     uint64_t start = now_ms();
     uint64_t stop = deadline;
     for (;;) {
         report("COLOUR request slots=%u capacity=%zu", producer->slots, producer->capacity);
         deadline = stop;
-        if (sophia_app_write_pixel(&session.app, SOPHIA_APP_PIXEL_RING, w, request, sizeof request) ||
-            expect(SOPHIA_APP_PIXEL_RING, SOPHIA_APP_WRITE, NULL))
+        if (sophia_app_write_pixel(&session.app, SOPHIA_APP_PIXEL_RING, w, request, sizeof request))
+            return -1;
+        int status = expect(SOPHIA_APP_PIXEL_RING, SOPHIA_APP_WRITE, NULL);
+        if (status && status != SOPHIA_9P_ESTALE)
             return -1;
         deadline = now_ms() + producer->channel.value[PX_VALIDATION_TIMEOUT_MS] + RING_DELIVERY_MS;
         if (deadline > stop)
             deadline = stop;
-        if (pixel(SOPHIA_APP_PIXEL_RING, w, &answer) ||
-            !sm_px_decode_version(PX_V2, PX_APP, PX_EVENT, answer.data, answer.bytes, &event))
+        int rc = first_answer(w, &answer);
+        if (rc)
+            return rc < 0 ? -1 : 0;
+        if (status || !sm_px_decode_version(PX_V2, PX_APP, PX_EVENT, answer.data, answer.bytes, &event))
             return -1;
         if (event.kind == PX_GRANTED)
             break;
@@ -284,9 +348,28 @@ static int ring(const struct sophia_app_result *ready)
     }
     int fd = source(record, deadline);
     if (fd < 0 || sm_px_bind_fd(producer, answer.data, answer.bytes, record, sizeof record, fd, mapped) ||
-        sophia_app_write_pixel(&session.app, SOPHIA_APP_PIXEL_RING, w, mapped, sizeof mapped) ||
-        expect(SOPHIA_APP_PIXEL_RING, SOPHIA_APP_WRITE, NULL) ||
-        pixel(SOPHIA_APP_PIXEL_RING, w, &answer) || sm_px_ready(producer, answer.data, answer.bytes))
+        sophia_app_write_pixel(&session.app, SOPHIA_APP_PIXEL_RING, w, mapped, sizeof mapped))
+        return -1;
+    int status = expect(SOPHIA_APP_PIXEL_RING, SOPHIA_APP_WRITE, NULL);
+    if (status && status != SOPHIA_9P_ESTALE)
+        return -1;
+    int rc = first_answer(w, &answer);
+    if (rc)
+        return rc < 0 ? -1 : 0;
+    struct sm_px_record reply;
+    if (!sm_px_decode_version(PX_V2, PX_APP, PX_EVENT, answer.data, answer.bytes, &reply))
+        return -1;
+    if (reply.kind == PX_REFUSED) {
+        const uint64_t *v = reply.value;
+        const uint64_t *g = event.value;
+        if (v[PX_CONNECTION] != g[PX_CONNECTION] || v[PX_CHANNEL] != g[PX_CHANNEL] ||
+            v[PX_GRANT] != g[PX_GRANT] || v[PX_RING] != g[PX_RING] ||
+            v[PX_RING_GENERATION] != g[PX_RING_GENERATION] ||
+            v[PX_REQUEST_NUMBER] != g[PX_REQUEST_NUMBER] || v[PX_SEQUENCE] <= g[PX_SEQUENCE])
+            return -1;
+        return retire_unallocated(w, "ring_refused");
+    }
+    if (status || sm_px_ready(producer, answer.data, answer.bytes))
         return -1;
     report("COLOUR ring ready_ms=%" PRIu64 " capacity=%zu", now_ms() - start, producer->capacity);
     return run_window(&session);

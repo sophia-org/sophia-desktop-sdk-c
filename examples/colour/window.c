@@ -122,15 +122,25 @@ static int fits(const struct sm_px_producer *p, const struct sm_px_configure *si
            sm_px_image_bytes(capacity, x ? x : 1, y ? y : 1);
 }
 
+/* A pending pixel operation or Ack can return ESTALE before End.
+ * Require Retired for this window on app-v1. Read it only once. */
+static int await_retired(struct window *w)
+{
+    if (w->retiring)
+        return 0;
+    if (!w->closing)
+        w->closing = now_ms() + 5000;
+    w->retiring = 1;
+    return sophia_app_read(&w->session->app, 0);
+}
+
 static int event(struct window *w, const struct sophia_app_record *e)
 {
     struct sophia_app_client *app = &w->session->app;
     uint64_t id = w->latest.window;
     if (e->kind == SOPHIA_APP_END) {
         report("COLOUR close serial=%" PRIu64 " reason=End cause=%u", e->serial, e->cause);
-        w->closing = now_ms() + 5000;
-        w->retiring = 1;
-        return sophia_app_read(app, 0);
+        return await_retired(w);
     }
     enum action action;
     if (e->kind == SOPHIA_APP_CONFIGURE) {
@@ -178,8 +188,11 @@ static int refused(struct window *w, uint32_t error)
         return 0;
     }
     struct sm_px_producer *p = w->growth.active;
-    if (error != SOPHIA_9P_ESTALE || p->configure >= w->latest.serial ||
-        sm_px_not_admitted(p, SLOT, w->frame))
+    if (error != SOPHIA_9P_ESTALE)
+        return -1;
+    if (p->configure >= w->latest.serial)
+        return await_retired(w);
+    if (sm_px_not_admitted(p, SLOT, w->frame))
         return -1;
     report("COLOUR stale frame=%" PRIu64 " configure=%" PRIu64, w->frame, p->configure);
     w->pending_write = 0;
@@ -191,11 +204,23 @@ static int dispatch(struct window *w, const struct sophia_app_result *r, int sta
     struct sophia_app_client *app = &w->session->app;
     uint64_t id = w->latest.window;
     /* Retire makes window files stale while app-v1 still owes Retired. */
-    if (r->file == SOPHIA_APP_PIXEL_RING)
-        return w->closing ? 0 : growth_reply(&w->growth, r, status);
+    if (r->file == SOPHIA_APP_PIXEL_RING) {
+        if (w->closing)
+            return 0;
+        /* Growth handles an already discarded ring locally. */
+        int rc = growth_reply(&w->growth, r, status);
+        return rc && status && r->remote_error == SOPHIA_9P_ESTALE ? await_retired(w) : rc;
+    }
     if (w->closing && r->file == SOPHIA_APP_FRAMES)
         return 0;
     if (status) {
+        if (r->file == SOPHIA_APP_MAIN && r->op == SOPHIA_APP_WRITE && w->retiring &&
+            r->remote_error == SOPHIA_9P_ENOENT)
+            return sophia_app_read(app, 0); /* Policy ended it before our Retire. */
+        if (r->remote_error == SOPHIA_9P_ESTALE &&
+            ((r->file == SOPHIA_APP_EVENTS && r->op == SOPHIA_APP_WRITE) ||
+             (r->file == SOPHIA_APP_FRAMES && r->op == SOPHIA_APP_READ)))
+            return await_retired(w);
         if (r->file == SOPHIA_APP_FRAMES && r->op == SOPHIA_APP_WRITE)
             return refused(w, r->remote_error);
         return -1;
@@ -203,6 +228,8 @@ static int dispatch(struct window *w, const struct sophia_app_result *r, int sta
     if (r->file == SOPHIA_APP_EVENTS) {
         if (r->op == SOPHIA_APP_READ)
             return event(w, &r->record);
+        if (r->op == SOPHIA_APP_WRITE && w->retiring)
+            return 0;
         if (r->op == SOPHIA_APP_WRITE && !w->closing)
             return sophia_app_read(app, id);
         if (r->op == SOPHIA_APP_WRITE && !w->retiring) {
