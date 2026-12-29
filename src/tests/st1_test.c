@@ -58,8 +58,8 @@ static void negotiation(void)
     struct sophia_sf_negotiated w = welcome;
     unsigned i;
 
-    assert(st1_hello.minimum_revision == 18 && st1_hello.maximum_revision == 18);
-    assert(st1_hello.required_capabilities == UINT64_C(0x08000781));
+    assert(st1_hello(&initial).minimum_revision == 18 && st1_hello(&initial).maximum_revision == 18);
+    assert(st1_hello(&initial).required_capabilities == UINT64_C(0x08000781));
     assert(st1_discover(&bad, discovery, sizeof discovery));
     terminal(bad);
     bad = initial;

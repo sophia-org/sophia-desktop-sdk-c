@@ -115,13 +115,20 @@ static void next(uint16_t expected)
             CHECK(!expected && !st1_control(&panel, b, n, sequence));
             done = 1;
         } else {
-            CHECK(!sophia_sf_decode_revision(b, n, 8, &event));
+            /* r13 selects only the SFT and extended receipt layouts. */
+            uint16_t kind = (uint16_t)sf_get(b + 6, 2);
+            int frame = panel.mode == ST1_FRAMES && panel.frame &&
+                (kind == SOPHIA_SF_SUBMITTED ||
+                 (kind >= SOPHIA_SFT_OPENED && kind <= SOPHIA_SFT_OUTCOME));
+            CHECK(!sophia_sf_decode_revision(b, n, frame ? SOPHIA_SFT_REVISION : 8, &event));
             CHECK(event.header.epoch == panel.epoch && event.header.sequence == sequence);
             done = event.header.kind == expected;
             if (event.header.kind == SOPHIA_SF_RESOURCE_RELEASED)
                 CHECK(!st1_return(&panel, &event.value.resource_released));
             else if (event.header.kind == SOPHIA_SF_RESOURCE_STATUS)
                 CHECK(done && !st1_status(&panel, &event.value.resource_status));
+            else if (frame && kind != SOPHIA_SF_SUBMITTED)
+                CHECK(done && !st1_frame_event(&panel, &event));
             else
                 CHECK(done || event.header.kind == SOPHIA_SF_OBJECT_PUBLISHED);
         }
@@ -140,7 +147,11 @@ static void candidate(struct sophia_sf_record *record, uint64_t id)
     uint32_t fid;
     record->header.epoch = panel.epoch;
     record->header.submission = id;
-    CHECK(!sophia_sf_encode(bytes, sizeof bytes, record, &length));
+    if (panel.mode == ST1_FRAMES && panel.frame) {
+        CHECK(st1_frame_layout(record));
+        CHECK(!sophia_sf_encode_revision(bytes, sizeof bytes, SOPHIA_SFT_REVISION, record, &length));
+    } else
+        CHECK(!sophia_sf_encode(bytes, sizeof bytes, record, &length));
     CHECK(!sophia_sf_submit_encode(commit, panel.epoch, id, (uint32_t)length));
     fid = open_file("transaction", 2);
     put(fid, bytes, length);
@@ -168,7 +179,7 @@ static void start(char *path)
     submit = open_file("submit", 1);
     ack = open_file("ack", 1);
     record.header.kind = SOPHIA_SF_NEGOTIATE;
-    record.value.negotiate = st1_hello;
+    record.value.negotiate = st1_hello(&panel);
     candidate(&record, 1);
     next(SOPHIA_SF_NEGOTIATED);
     CHECK(!st1_welcome(&panel, &event.value.negotiated));
@@ -195,6 +206,16 @@ static void start(char *path)
     rpc(sophia_9p_read(&wire, control, 0, 65500, &handle), 117);
     CHECK(!st1_discover(&panel, journal, end));
     cursor = end;
+}
+
+static void frame_transaction(uint16_t expected)
+{
+    struct sophia_sf_record record;
+    CHECK(!st1_frame_request(&panel, &record));
+    candidate(&record, record.header.submission);
+    next(expected);
+    if (expected == SOPHIA_SFT_OUTCOME)
+        next(expected);
 }
 
 static void draw(void)
@@ -226,6 +247,12 @@ static void draw(void)
     CHECK(!st1_sent(&panel, i - 16));
     next(SOPHIA_SF_RESOURCE_STATUS);
     next(0);
+    if (panel.mode == ST1_FRAMES) {
+        if (panel.frame == 1)
+            frame_transaction(SOPHIA_SFT_OPENED);
+        frame_transaction(SOPHIA_SFT_OUTCOME);
+        return;
+    }
     CHECK(panel.phase == RETIRE);
     record.header.kind = SOPHIA_SF_RESOURCE_RETIRE;
     record.value.resource_retire = (struct sophia_sf_resource_retire){
@@ -258,9 +285,10 @@ int main(int argc, char **argv)
 {
     char line[256], path[sizeof(((struct sockaddr_un *)0)->sun_path)], *start_path, *space, *tail;
     uint64_t frames;
-    (void)argv;
+    CHECK(argc == 1 || (argc == 2 && !strcmp(argv[1], "--frames")));
+    panel.mode = argc == 2 ? ST1_FRAMES : ST1_TRANSFER;
     alarm(30);
-    CHECK(argc == 1 && fgets(line, sizeof line, stdin));
+    CHECK(fgets(line, sizeof line, stdin));
     panel.epoch = number(line, ' ', &start_path);
     space = strchr(start_path, ' ');
     CHECK(*start_path == '/' && space && (size_t)(space - start_path) < sizeof path);
@@ -268,12 +296,19 @@ int main(int argc, char **argv)
     strcpy(path, start_path);
     frames = number(space + 1, '\n', &tail);
     CHECK(!*tail && frames <= UINT32_MAX);
+    CHECK(panel.mode == ST1_TRANSFER || frames == 2);
     start(path);
     gate("ready", "go\n");
     while (panel.frame < frames)
         draw();
+    if (panel.mode == ST1_FRAMES) {
+        frame_transaction(SOPHIA_SFT_CLOSED);
+        if (!panel.returned)
+            next(SOPHIA_SF_RESOURCE_RELEASED);
+        CHECK(panel.phase == CLOSED && panel.returned == 1);
+    }
     gate("settled", NULL);
-    while (panel.returned < frames)
+    while (panel.mode == ST1_TRANSFER && panel.returned < frames)
         next(SOPHIA_SF_RESOURCE_RELEASED);
     CHECK(cursor == end);
     gate("returned", "exit\n");

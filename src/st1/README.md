@@ -13,7 +13,7 @@ their same-user, visible process credentials. The harness owns the private
 directory and launch identity.
 This check alone cannot authorize a desktop connection.
 
-The peer offers revision 18 alone with required mask `0x08000781`.
+Without arguments the peer offers revision 18 alone with required mask `0x08000781`.
 It requires revision 18 and exactly `0x08000783` in the welcome before
 connecting the byte stream. There is no fallback or SFT negotiation.
 Ordinary file records use the shared revision 8 layouts. The peer opens
@@ -30,3 +30,20 @@ outstanding. The source is reused only after successful status and ST1R.
 Cancellation, rejection, malformed input, loss or timeout ends this run
 without replay. Poll waits are bounded at five seconds, the entire process
 at thirty seconds. The peer has no reconnect or recovery path.
+
+## Two retained frames
+
+Run `build/st1-peer --frames` with the same input and a frame count of
+exactly two. This selects only revision 18 with masks `0x08040781` and
+`0x08040783`. The peer uses the revision 13 codec for frame layouts and
+their Submitted receipts after negotiation. It has no image or ring path.
+
+After the first upload, Open grants one credit. Both commits require
+Prepared and Presented on the same journal. Each Presented must renew
+credit so the peer can issue the replacement and then explicitly close
+the stream. Commit two names resource 1/1 as
+predecessor. Release its last reader after replacement presentation,
+before waiting for settled. The peer requires both Closed and the
+predecessor return, in either order, before printing settled and
+returned. Send exit to disconnect with 2/1 still displayed. These
+events exercise the supplied Session fixture only.

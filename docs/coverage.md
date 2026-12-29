@@ -545,5 +545,9 @@ connection without replay.
 
 Run `make check-st1` for the [pinned records](../spec/golden/sophia-shell-transfer-v1.tsv)
 and negative controls, including legacy magic, revision downgrade and extra capabilities.
-Session owns the joined tests with both SDKs. This profile excludes
-frame transactions. The installed libraries and default build omit it.
+Session owns the joined tests with both SDKs. The transfer-only profile
+excludes frame transactions. The separate [retained profile](../spec/sophia-shell-transfer-frames-v1.md)
+requires `--frames` and checks two presentations and one predecessor
+return. Its [six layout cases](../spec/golden/sophia-shell-transfer-frames-v1.tsv)
+exclude embedded images. Both profiles stay outside the installed
+libraries and default build.

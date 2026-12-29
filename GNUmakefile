@@ -251,10 +251,12 @@ check: check-colour
 # Opt-in revision 18 conformance only. Never linked into installed libraries.
 .PHONY: st1-peer check-st1
 st1-peer: $(BUILD)/st1-peer
-check-st1: st1-peer $(BUILD)/st1-test
+check-st1: st1-peer $(BUILD)/st1-test $(BUILD)/st1-frames-test
 	$(BUILD)/st1-test
+	$(BUILD)/st1-frames-test
 $(BUILD)/st1-peer: src/tests/st1_peer.c
 $(BUILD)/st1-test: src/tests/st1_test.c
-$(BUILD)/st1-peer $(BUILD)/st1-test: $(BUILD)/src/st1/producer.o $(LIBRARIES)
+$(BUILD)/st1-frames-test: src/tests/st1_frames_test.c
+$(BUILD)/st1-peer $(BUILD)/st1-test $(BUILD)/st1-frames-test: $(BUILD)/src/st1/producer.o $(BUILD)/src/st1/frames.o $(LIBRARIES)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -UNDEBUG $(filter %.c %.o,$^) -L$(BUILD) -lsophia-desktop -lsophia-9p $(LDFLAGS) $(LDLIBS) -o $@
--include $(BUILD)/src/st1/producer.d
+-include $(BUILD)/src/st1/producer.d $(BUILD)/src/st1/frames.d

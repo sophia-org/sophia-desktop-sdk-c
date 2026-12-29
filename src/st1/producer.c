@@ -12,12 +12,16 @@ static int advance(struct st1 *p, int valid, enum st1_phase next)
     return valid ? 0 : -1;
 }
 
-const struct sophia_sf_negotiate st1_hello = {18, 18, UINT64_C(0x08000781)};
+struct sophia_sf_negotiate st1_hello(const struct st1 *p)
+{
+    return (struct sophia_sf_negotiate){18, 18,
+        p->mode == ST1_FRAMES ? UINT64_C(0x08040781) : UINT64_C(0x08000781)};
+}
 
 int st1_welcome(struct st1 *p, const struct sophia_sf_negotiated *w)
 {
     return advance(p, p->phase == NEGOTIATING && p->epoch && w->connection_epoch == p->epoch &&
-                   w->selected_revision == 18 && w->capabilities == UINT64_C(0x08000783),
+                   w->selected_revision == 18 && w->capabilities == (st1_hello(p).required_capabilities | 2),
                    DISCOVERY);
 }
 
@@ -86,7 +90,8 @@ int st1_control(struct st1 *p, const uint8_t *b, size_t length, uint64_t sequenc
     }
     return advance(p, (request || p->phase == RELEASE) && sequence &&
                    length == sizeof expected && !memcmp(b, expected, sizeof expected),
-                   request ? SENDING : RETIRE);
+                   request ? SENDING : p->mode == ST1_TRANSFER ? RETIRE :
+                   p->frame == 1 ? OPEN : COMMIT);
 }
 
 int st1_sent(struct st1 *p, size_t bytes)
@@ -111,8 +116,15 @@ int st1_retired(struct st1 *p)
 int st1_return(struct st1 *p, const struct sophia_sf_resource_released *r)
 {
     uint64_t n = p->returned + 1;
+    if (p->mode == ST1_FRAMES) {
+        if (p->phase != CLOSE && p->phase != CLOSING && p->phase != CLOSED)
+            return advance(p, 0, FAILED);
+        if (n != 1 || r->transaction != 1000006)
+            return advance(p, 0, FAILED);
+    } else if (r->transaction != 1000002 + n)
+        return advance(p, 0, FAILED);
     if (advance(p, p->phase != FAILED && n <= p->frame &&
-                (n < p->frame || p->phase == AVAILABLE) && r->transaction == 1000002 + n &&
+                (n < p->frame || p->phase == AVAILABLE) &&
                 r->grant_connection_epoch == p->epoch && r->grant_content_epoch == p->epoch &&
                 r->resource_id == n && r->resource_generation == 1 && !r->reason, p->phase))
         return -1;
