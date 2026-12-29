@@ -248,13 +248,13 @@ check-colour: $(BUILD)/colour_controls_test $(BUILD)/sophia-colour-c
 	$(BUILD)/colour_controls_test
 check: check-colour
 
-# Private revision 16 conformance only. Never linked into installed libraries.
-.PHONY: pt3-peer check-pt3
-pt3-peer: $(BUILD)/pt3-peer
-check-pt3: pt3-peer $(BUILD)/pt3-test
-	$(BUILD)/pt3-test
-$(BUILD)/pt3-peer: src/tests/pt3_peer.c
-$(BUILD)/pt3-test: src/tests/pt3_test.c
-$(BUILD)/pt3-peer $(BUILD)/pt3-test: $(BUILD)/src/pt3/producer.o $(LIBRARIES)
+# Opt-in revision 18 conformance only. Never linked into installed libraries.
+.PHONY: st1-peer check-st1
+st1-peer: $(BUILD)/st1-peer
+check-st1: st1-peer $(BUILD)/st1-test
+	$(BUILD)/st1-test
+$(BUILD)/st1-peer: src/tests/st1_peer.c
+$(BUILD)/st1-test: src/tests/st1_test.c
+$(BUILD)/st1-peer $(BUILD)/st1-test: $(BUILD)/src/st1/producer.o $(LIBRARIES)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -UNDEBUG $(filter %.c %.o,$^) -L$(BUILD) -lsophia-desktop -lsophia-9p $(LDFLAGS) $(LDLIBS) -o $@
--include $(BUILD)/src/pt3/producer.d
+-include $(BUILD)/src/st1/producer.d

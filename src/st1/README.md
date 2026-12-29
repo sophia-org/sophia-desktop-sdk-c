@@ -1,0 +1,32 @@
+# Session-owned shell transfers, revision 18
+
+Linux only. Run `make check-st1` for local controls. `make st1-peer` builds
+`build/st1-peer` for the isolated Session harness. Neither target is in the
+default build or install. The ordinary shell client stays unchanged.
+This fixture alone cannot establish release parity between the SDKs.
+
+The caller supplies one line on stdin with the positive grant epoch, absolute
+role socket path and positive frame count separated by single spaces. Both
+grant epochs and the channel equal that epoch in this fixture only.
+The peer opens only the role and its sibling `pixel-v1.sock` and compares
+their same-user, visible process credentials. The harness owns the private
+directory and launch identity.
+This check alone cannot authorize a desktop connection.
+
+The peer offers revision 18 alone with required mask `0x08000781`.
+It requires revision 18 and exactly `0x08000783` in the welcome before
+connecting the byte stream. There is no fallback or SFT negotiation.
+Ordinary file records use the shared revision 8 layouts. The peer opens
+`pixel-transfer-v1` after allocation and checks discovery before drawing.
+The sole output and allocation are 1/1, scale one, full damage, 1920 by
+24 pixels. Drawing follows the runtime `ring_workload/pixels.rs` vector.
+No descriptors or shared mappings move.
+
+Wait for ready, send go, wait for settled, release the final reader, wait
+for returned and send exit. Each marker is one newline-terminated line.
+Settled covers every retire submission receipt. Returned covers every
+matching resource return and its ACK. No more than one producer loan is
+outstanding. The source is reused only after successful status and ST1R.
+Cancellation, rejection, malformed input, loss or timeout ends this run
+without replay. Poll waits are bounded at five seconds, the entire process
+at thirty seconds. The peer has no reconnect or recovery path.

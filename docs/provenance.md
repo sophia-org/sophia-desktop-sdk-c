@@ -1,13 +1,12 @@
 # Extraction and contract provenance
 
-## Private panel fixture, 2026-12-29
+## Shell transfers v1, 2026-12-29
 
-Sophia's signed development commit
-`132b02ee16519312307945c99288dfd2189ab67d` supplies
-`crates/sophia-session/tests/support/private-panel-pt3.kdl` and its
-four `.tsv` records. The copies in `spec/` and `spec/golden/` describe
-one disposable Linux test. Both SDKs check the same bytes. The fixture
-has no public allocation and does not change the shell contract.
+Signed Sophia commit `d888030ccdf443dffd9d3d8b29843229cb7b08c3` supplies
+`docs/sophia-shell-transfer-v1.md`, `protocol/sophia-shell-transfer-v1.kdl`
+and `protocol/golden/sophia-shell-transfer-v1.tsv`. The copies in `spec/`
+and `spec/golden/` are unchanged. The hashes are in `spec/SHA256SUMS`.
+The opt-in revision 18 peer checks the four single-target examples.
 
 ## Application pixels v2, 2026-12-27
 

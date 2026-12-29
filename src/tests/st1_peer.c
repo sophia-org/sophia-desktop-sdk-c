@@ -1,6 +1,6 @@
-/* Private, one-shot Session conformance peer. One bounded RPC at a time. */
+/* Opt-in, one-shot Session conformance peer. One bounded RPC at a time. */
 #define _GNU_SOURCE
-#include "pt3/producer.h"
+#include "st1/producer.h"
 #include "shell_files/internal.h"
 #include "sophia_9p_client.h"
 #include <errno.h>
@@ -12,7 +12,7 @@
 #include <sys/un.h>
 #include <unistd.h>
 
-static struct pt3 panel;
+static struct st1 panel;
 static struct sophia_9p_client wire;
 static struct sophia_9p_handle handle;
 static struct sophia_sf_record event;
@@ -24,9 +24,9 @@ static int pixels;
 
 static void fail(const char *why, int line)
 {
-    fprintf(stderr, "PT3 line %d frame %llu sequence %llu: %s\n", line,
+    fprintf(stderr, "ST1 line %d frame %llu sequence %llu: %s\n", line,
             (unsigned long long)panel.frame, (unsigned long long)sequence, why);
-    pt3_cancel(&panel);
+    st1_cancel(&panel);
     exit(1); /* Drop both sockets. Never reconnect or reuse a failed loan. */
 }
 #define CHECK(x) do { if (!(x)) fail(#x, __LINE__); } while (0)
@@ -95,33 +95,33 @@ static void put(uint32_t fid, const uint8_t *bytes, size_t length)
     CHECK(rpc(sophia_9p_write(&wire, fid, 0, bytes, length, &handle), 119) == length);
 }
 
-/* PT3 shares the ordinary journal sequence and cumulative ACK. Preserve
+/* ST1 shares the ordinary journal sequence and cumulative ACK. Preserve
  * unread records across writes, including returns for an older frame. */
 static void next(uint16_t expected)
 {
     for (;;) {
         uint8_t receipt[16], *b;
         size_t n;
-        int private_event, done;
+        int transfer_event, done;
         if (cursor == end)
             offset += rpc(sophia_9p_read(&wire, events, offset, 65500, &handle), 117);
         CHECK(end - cursor >= 8);
         b = journal + cursor;
-        private_event = !memcmp(b, "PT3", 3);
-        n = sf_get(b + (private_event ? 4 : 0), 4);
+        transfer_event = !memcmp(b, "ST1", 3);
+        n = sf_get(b + (transfer_event ? 4 : 0), 4);
         CHECK(n >= 8 && n <= end - cursor);
         sequence++;
-        if (private_event) {
-            CHECK(!expected && !pt3_control(&panel, b, n, sequence));
+        if (transfer_event) {
+            CHECK(!expected && !st1_control(&panel, b, n, sequence));
             done = 1;
         } else {
             CHECK(!sophia_sf_decode_revision(b, n, 8, &event));
             CHECK(event.header.epoch == panel.epoch && event.header.sequence == sequence);
             done = event.header.kind == expected;
             if (event.header.kind == SOPHIA_SF_RESOURCE_RELEASED)
-                CHECK(!pt3_return(&panel, &event.value.resource_released));
+                CHECK(!st1_return(&panel, &event.value.resource_released));
             else if (event.header.kind == SOPHIA_SF_RESOURCE_STATUS)
-                CHECK(done && !pt3_status(&panel, &event.value.resource_status));
+                CHECK(done && !st1_status(&panel, &event.value.resource_status));
             else
                 CHECK(done || event.header.kind == SOPHIA_SF_OBJECT_PUBLISHED);
         }
@@ -168,13 +168,12 @@ static void start(char *path)
     submit = open_file("submit", 1);
     ack = open_file("ack", 1);
     record.header.kind = SOPHIA_SF_NEGOTIATE;
-    record.value.negotiate = (struct sophia_sf_negotiate){16, 16, 0x02000781};
+    record.value.negotiate = st1_hello;
     candidate(&record, 1);
     next(SOPHIA_SF_NEGOTIATED);
-    CHECK(event.value.negotiated.selected_revision == 16 &&
-          event.value.negotiated.capabilities == 0x02000783);
-    CHECK(base && (size_t)(base + 1 - path) + sizeof "t533.sock" <= sizeof(((struct sockaddr_un *)0)->sun_path));
-    strcpy(base + 1, "t533.sock");
+    CHECK(!st1_welcome(&panel, &event.value.negotiated));
+    CHECK(base && (size_t)(base + 1 - path) + sizeof "pixel-v1.sock" <= sizeof(((struct sockaddr_un *)0)->sun_path));
+    strcpy(base + 1, "pixel-v1.sock");
     pixels = connect_path(path);
     b = peer(pixels);
     CHECK(a.pid == b.pid && a.uid == b.uid && a.gid == b.gid);
@@ -183,7 +182,7 @@ static void start(char *path)
         .transaction = 1000002, .grant_connection_epoch = panel.epoch,
         .grant_content_epoch = panel.epoch, .output_id = 1, .output_generation = 1,
         .allocation_request_id = 1, .operation = 1, .role = 1, .edge = 1,
-        .desired_width = PT3_WIDTH, .desired_height = PT3_HEIGHT};
+        .desired_width = ST1_WIDTH, .desired_height = ST1_HEIGHT};
     candidate(&record, 2);
     next(SOPHIA_SF_ALLOCATION_RESULT);
     CHECK(r->transaction == 1000002 && r->grant_connection_epoch == panel.epoch &&
@@ -191,26 +190,26 @@ static void start(char *path)
           r->status == 1 && !r->reason && r->output_id == 1 && r->output_generation == 1 &&
           r->allocation_id == 1 && r->allocation_generation == 1 && r->scale_generation == 1 &&
           r->scale_numerator == 1 && r->scale_denominator == 1 &&
-          !r->pixel_x && !r->pixel_y && r->pixel_width == PT3_WIDTH && r->pixel_height == PT3_HEIGHT);
-    control = open_file("pixel-trial", 2);
+          !r->pixel_x && !r->pixel_y && r->pixel_width == ST1_WIDTH && r->pixel_height == ST1_HEIGHT);
+    control = open_file("pixel-transfer-v1", 2);
     rpc(sophia_9p_read(&wire, control, 0, 65500, &handle), 117);
-    CHECK(!pt3_discover(&panel, journal, end));
+    CHECK(!st1_discover(&panel, journal, end));
     cursor = end;
 }
 
 static void draw(void)
 {
-    static uint8_t stream[16 + PT3_BYTES];
+    static uint8_t stream[16 + ST1_BYTES];
     struct sophia_sf_record record = {0};
     uint8_t offer[128];
     size_t i = 0;
-    CHECK(!pt3_offer(&panel, offer));
+    CHECK(!st1_offer(&panel, offer));
     put(control, offer, sizeof offer);
     next(0);
     CHECK(panel.phase == SENDING);
     sf_put(stream, panel.frame, 8);
-    sf_put(stream + 8, PT3_BYTES, 8);
-    for (i = 0; i < PT3_BYTES / 4; i++) {
+    sf_put(stream + 8, ST1_BYTES, 8);
+    for (i = 0; i < ST1_BYTES / 4; i++) {
         uint64_t m = ((panel.frame << 32) | i) * UINT64_C(0x9e3779b97f4a7c15);
         sf_put(stream + 16 + 4*i, (m ^ (m >> 29)) | 0xff000000u, 4);
     }
@@ -224,7 +223,7 @@ static void draw(void)
             i += (size_t)sent;
         }
     }
-    CHECK(!pt3_sent(&panel, i - 16));
+    CHECK(!st1_sent(&panel, i - 16));
     next(SOPHIA_SF_RESOURCE_STATUS);
     next(0);
     CHECK(panel.phase == RETIRE);
@@ -232,7 +231,7 @@ static void draw(void)
     record.value.resource_retire = (struct sophia_sf_resource_retire){
         1000002 + panel.frame, panel.epoch, panel.epoch, panel.frame, 1};
     candidate(&record, panel.frame + 2);
-    CHECK(!pt3_retired(&panel));
+    CHECK(!st1_retired(&panel));
 }
 
 static uint64_t number(char *s, char separator, char **after)

@@ -531,16 +531,19 @@ without this import checks geometry, refusal and descriptor cleanup.
 Session owns the live copy and cancellation tests. This archive remains
 outside the installed client libraries.
 
-## Private Linux panel fixture
+## Opt-in shell transfers, revision 18
 
-The [test profile](../spec/private-panel-pt3.kdl) and [four example
-records](../spec/golden/private-panel-pt3.tsv) cover a single 1920 by 24
-bar with full damage. Session supplies equal epochs, one output and one
-allocation. One loan may be outstanding. Reuse the source only after
-successful status and producer release. The destination has its own
+The [contract](../spec/sophia-shell-transfer-v1.md) and
+[layout](../spec/sophia-shell-transfer-v1.kdl) allow one or two targets.
+The Linux [conformance peer](../src/st1/README.md) checks one 1920 by
+24 bar with full damage. Session supplies equal epochs, one output and
+one allocation. The peer requires an exact revision and capability
+match. It uses one outstanding loan and reuses its source only after
+accepted status and producer release. The destination has separate
 retirement and last-reader return. Loss, timeout or refusal ends the
-trial without replay. The fixture cannot authorize a host, exercise frame
-transactions or negotiate a public replacement for revision 10.
+connection without replay.
 
-Run `make check-pt3` for the controls. The [peer instructions](../src/pt3/README.md)
-describe the separate Session test. The installed libraries omit this peer.
+Run `make check-st1` for the [pinned records](../spec/golden/sophia-shell-transfer-v1.tsv)
+and negative controls, including legacy magic, revision downgrade and extra capabilities.
+Session owns the joined tests with both SDKs. This profile excludes
+frame transactions. The installed libraries and default build omit it.
