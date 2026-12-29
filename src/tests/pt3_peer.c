@@ -1,0 +1,285 @@
+/* Private, one-shot Session conformance peer. One bounded RPC at a time. */
+#define _GNU_SOURCE
+#include "pt3/producer.h"
+#include "shell_files/internal.h"
+#include "sophia_9p_client.h"
+#include <errno.h>
+#include <poll.h>
+#include <signal.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <sys/socket.h>
+#include <sys/un.h>
+#include <unistd.h>
+
+static struct pt3 panel;
+static struct sophia_9p_client wire;
+static struct sophia_9p_handle handle;
+static struct sophia_sf_record event;
+static uint8_t storage[65536 * 3], journal[65536];
+static uint32_t root, events, submit, ack, control;
+static uint64_t offset, sequence;
+static size_t cursor, end;
+static int pixels;
+
+static void fail(const char *why, int line)
+{
+    fprintf(stderr, "PT3 line %d frame %llu sequence %llu: %s\n", line,
+            (unsigned long long)panel.frame, (unsigned long long)sequence, why);
+    pt3_cancel(&panel);
+    exit(1); /* Drop both sockets. Never reconnect or reuse a failed loan. */
+}
+#define CHECK(x) do { if (!(x)) fail(#x, __LINE__); } while (0)
+
+static int connect_path(const char *path)
+{
+    struct sockaddr_un addr = {.sun_family = AF_UNIX};
+    int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
+    CHECK(fd >= 0 && strlen(path) < sizeof addr.sun_path);
+    strcpy(addr.sun_path, path);
+    CHECK(!connect(fd, (struct sockaddr *)&addr, sizeof addr));
+    return fd;
+}
+
+static struct ucred peer(int fd)
+{
+    struct ucred id;
+    socklen_t size = sizeof id;
+    CHECK(!getsockopt(fd, SOL_SOCKET, SO_PEERCRED, &id, &size) && size == sizeof id);
+    CHECK(id.uid == geteuid() && id.pid > 0);
+    return id;
+}
+
+static void wait_io(int fd, short mask)
+{
+    struct pollfd p = {fd, mask, 0};
+    CHECK(poll(&p, 1, 5000) == 1 && (p.revents & mask));
+}
+
+static uint32_t rpc(int queued, uint8_t type)
+{
+    struct sophia_9p_reply r;
+    int result;
+    CHECK(!queued);
+    for (;;) {
+        CHECK(!sophia_9p_service(&wire, 65536));
+        result = sophia_9p_peek(&wire, &r);
+        if (result != SOPHIA_9P_AGAIN)
+            break;
+        wait_io(wire.fd, POLLIN | (sophia_9p_wants_write(&wire) ? POLLOUT : 0));
+    }
+    CHECK(!result && r.handle.serial == handle.serial && r.handle.slot == handle.slot);
+    if (r.type == 7)
+        fprintf(stderr, "9P error %u expecting %u\n", r.error, type);
+    CHECK(r.type == type);
+    if (type == 117) {
+        CHECK(cursor == end && r.count && r.count <= sizeof journal);
+        memcpy(journal, r.data, r.count);
+        end = r.count;
+        cursor = 0;
+    }
+    CHECK(!sophia_9p_consume(&wire, handle));
+    return r.count;
+}
+
+static uint32_t open_file(const char *name, uint32_t flags)
+{
+    uint32_t fid;
+    CHECK(rpc(sophia_9p_walk(&wire, root, &name, 1, &handle, &fid), 111) == 1);
+    rpc(sophia_9p_lopen(&wire, fid, flags, &handle), 13);
+    return fid;
+}
+
+static void put(uint32_t fid, const uint8_t *bytes, size_t length)
+{
+    CHECK(rpc(sophia_9p_write(&wire, fid, 0, bytes, length, &handle), 119) == length);
+}
+
+/* PT3 shares the ordinary journal sequence and cumulative ACK. Preserve
+ * unread records across writes, including returns for an older frame. */
+static void next(uint16_t expected)
+{
+    for (;;) {
+        uint8_t receipt[16], *b;
+        size_t n;
+        int private_event, done;
+        if (cursor == end)
+            offset += rpc(sophia_9p_read(&wire, events, offset, 65500, &handle), 117);
+        CHECK(end - cursor >= 8);
+        b = journal + cursor;
+        private_event = !memcmp(b, "PT3", 3);
+        n = sf_get(b + (private_event ? 4 : 0), 4);
+        CHECK(n >= 8 && n <= end - cursor);
+        sequence++;
+        if (private_event) {
+            CHECK(!expected && !pt3_control(&panel, b, n, sequence));
+            done = 1;
+        } else {
+            CHECK(!sophia_sf_decode_revision(b, n, 8, &event));
+            CHECK(event.header.epoch == panel.epoch && event.header.sequence == sequence);
+            done = event.header.kind == expected;
+            if (event.header.kind == SOPHIA_SF_RESOURCE_RELEASED)
+                CHECK(!pt3_return(&panel, &event.value.resource_released));
+            else if (event.header.kind == SOPHIA_SF_RESOURCE_STATUS)
+                CHECK(done && !pt3_status(&panel, &event.value.resource_status));
+            else
+                CHECK(done || event.header.kind == SOPHIA_SF_OBJECT_PUBLISHED);
+        }
+        cursor += n;
+        CHECK(!sophia_sf_ack_encode(receipt, panel.epoch, sequence));
+        put(ack, receipt, sizeof receipt);
+        if (done)
+            return;
+    }
+}
+
+static void candidate(struct sophia_sf_record *record, uint64_t id)
+{
+    uint8_t bytes[512], commit[24];
+    size_t length;
+    uint32_t fid;
+    record->header.epoch = panel.epoch;
+    record->header.submission = id;
+    CHECK(!sophia_sf_encode(bytes, sizeof bytes, record, &length));
+    CHECK(!sophia_sf_submit_encode(commit, panel.epoch, id, (uint32_t)length));
+    fid = open_file("transaction", 2);
+    put(fid, bytes, length);
+    put(submit, commit, sizeof commit);
+    next(SOPHIA_SF_SUBMITTED);
+    CHECK(event.value.submitted.submission_id == id &&
+          event.value.submitted.candidate_kind == record->header.kind);
+    rpc(sophia_9p_clunk(&wire, fid, &handle), 121);
+}
+
+static void start(char *path)
+{
+    uint32_t auth;
+    char *base = strrchr(path, '/');
+    struct ucred a, b;
+    struct sophia_sf_record record = {0};
+    const struct sophia_sf_allocation_result *r = &event.value.allocation_result;
+    int fd = connect_path(path);
+    a = peer(fd);
+    CHECK(!sophia_9p_init(&wire, fd, 65536, 1, 10, storage, sizeof storage));
+    rpc(sophia_9p_version(&wire, &handle), 101);
+    rpc(sophia_9p_auth(&wire, "", "", &handle, &auth), 103);
+    rpc(sophia_9p_attach_with_afid(&wire, auth, "", "", &handle, &root), 105);
+    events = open_file("events", 0);
+    submit = open_file("submit", 1);
+    ack = open_file("ack", 1);
+    record.header.kind = SOPHIA_SF_NEGOTIATE;
+    record.value.negotiate = (struct sophia_sf_negotiate){16, 16, 0x02000781};
+    candidate(&record, 1);
+    next(SOPHIA_SF_NEGOTIATED);
+    CHECK(event.value.negotiated.selected_revision == 16 &&
+          event.value.negotiated.capabilities == 0x02000783);
+    CHECK(base && (size_t)(base + 1 - path) + sizeof "t533.sock" <= sizeof(((struct sockaddr_un *)0)->sun_path));
+    strcpy(base + 1, "t533.sock");
+    pixels = connect_path(path);
+    b = peer(pixels);
+    CHECK(a.pid == b.pid && a.uid == b.uid && a.gid == b.gid);
+    record.header.kind = SOPHIA_SF_ALLOCATION_REQUEST;
+    record.value.allocation_request = (struct sophia_sf_allocation_request){
+        .transaction = 1000002, .grant_connection_epoch = panel.epoch,
+        .grant_content_epoch = panel.epoch, .output_id = 1, .output_generation = 1,
+        .allocation_request_id = 1, .operation = 1, .role = 1, .edge = 1,
+        .desired_width = PT3_WIDTH, .desired_height = PT3_HEIGHT};
+    candidate(&record, 2);
+    next(SOPHIA_SF_ALLOCATION_RESULT);
+    CHECK(r->transaction == 1000002 && r->grant_connection_epoch == panel.epoch &&
+          r->grant_content_epoch == panel.epoch && r->allocation_request_id == 1 &&
+          r->status == 1 && !r->reason && r->output_id == 1 && r->output_generation == 1 &&
+          r->allocation_id == 1 && r->allocation_generation == 1 && r->scale_generation == 1 &&
+          r->scale_numerator == 1 && r->scale_denominator == 1 &&
+          !r->pixel_x && !r->pixel_y && r->pixel_width == PT3_WIDTH && r->pixel_height == PT3_HEIGHT);
+    control = open_file("pixel-trial", 2);
+    rpc(sophia_9p_read(&wire, control, 0, 65500, &handle), 117);
+    CHECK(!pt3_discover(&panel, journal, end));
+    cursor = end;
+}
+
+static void draw(void)
+{
+    static uint8_t stream[16 + PT3_BYTES];
+    struct sophia_sf_record record = {0};
+    uint8_t offer[128];
+    size_t i = 0;
+    CHECK(!pt3_offer(&panel, offer));
+    put(control, offer, sizeof offer);
+    next(0);
+    CHECK(panel.phase == SENDING);
+    sf_put(stream, panel.frame, 8);
+    sf_put(stream + 8, PT3_BYTES, 8);
+    for (i = 0; i < PT3_BYTES / 4; i++) {
+        uint64_t m = ((panel.frame << 32) | i) * UINT64_C(0x9e3779b97f4a7c15);
+        sf_put(stream + 16 + 4*i, (m ^ (m >> 29)) | 0xff000000u, 4);
+    }
+    i = 0;
+    while (i < sizeof stream) {
+        ssize_t sent = send(pixels, stream + i, sizeof stream - i, MSG_NOSIGNAL);
+        if (sent < 0 && (errno == EAGAIN || errno == EWOULDBLOCK))
+            wait_io(pixels, POLLOUT);
+        else {
+            CHECK(sent > 0);
+            i += (size_t)sent;
+        }
+    }
+    CHECK(!pt3_sent(&panel, i - 16));
+    next(SOPHIA_SF_RESOURCE_STATUS);
+    next(0);
+    CHECK(panel.phase == RETIRE);
+    record.header.kind = SOPHIA_SF_RESOURCE_RETIRE;
+    record.value.resource_retire = (struct sophia_sf_resource_retire){
+        1000002 + panel.frame, panel.epoch, panel.epoch, panel.frame, 1};
+    candidate(&record, panel.frame + 2);
+    CHECK(!pt3_retired(&panel));
+}
+
+static uint64_t number(char *s, char separator, char **after)
+{
+    char *p;
+    unsigned long long n;
+    errno = 0;
+    CHECK(*s >= '1' && *s <= '9');
+    n = strtoull(s, &p, 10);
+    CHECK(!errno && *p == separator);
+    *after = p + 1;
+    return n;
+}
+
+static void gate(const char *state, const char *command)
+{
+    char line[16];
+    CHECK(puts(state) >= 0 && !fflush(stdout));
+    if (command)
+        CHECK(fgets(line, sizeof line, stdin) && !strcmp(line, command));
+}
+
+int main(int argc, char **argv)
+{
+    char line[256], path[sizeof(((struct sockaddr_un *)0)->sun_path)], *start_path, *space, *tail;
+    uint64_t frames;
+    (void)argv;
+    alarm(30);
+    CHECK(argc == 1 && fgets(line, sizeof line, stdin));
+    panel.epoch = number(line, ' ', &start_path);
+    space = strchr(start_path, ' ');
+    CHECK(*start_path == '/' && space && (size_t)(space - start_path) < sizeof path);
+    *space = 0;
+    strcpy(path, start_path);
+    frames = number(space + 1, '\n', &tail);
+    CHECK(!*tail && frames <= UINT32_MAX);
+    start(path);
+    gate("ready", "go\n");
+    while (panel.frame < frames)
+        draw();
+    gate("settled", NULL);
+    while (panel.returned < frames)
+        next(SOPHIA_SF_RESOURCE_RELEASED);
+    CHECK(cursor == end);
+    gate("returned", "exit\n");
+    sophia_9p_close(&wire);
+    close(pixels);
+    close(wire.fd);
+    return 0;
+}

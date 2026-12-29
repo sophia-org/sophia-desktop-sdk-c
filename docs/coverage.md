@@ -530,3 +530,17 @@ The codec test compares the layout helper against both corpora. A host
 without this import checks geometry, refusal and descriptor cleanup.
 Session owns the live copy and cancellation tests. This archive remains
 outside the installed client libraries.
+
+## Private Linux panel fixture
+
+The [test profile](../spec/private-panel-pt3.kdl) and [four example
+records](../spec/golden/private-panel-pt3.tsv) cover a single 1920 by 24
+bar with full damage. Session supplies equal epochs, one output and one
+allocation. One loan may be outstanding. Reuse the source only after
+successful status and producer release. The destination has its own
+retirement and last-reader return. Loss, timeout or refusal ends the
+trial without replay. The fixture cannot authorize a host, exercise frame
+transactions or negotiate a public replacement for revision 10.
+
+Run `make check-pt3` for the controls. The [peer instructions](../src/pt3/README.md)
+describe the separate Session test. The installed libraries omit this peer.

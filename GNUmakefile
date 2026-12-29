@@ -247,3 +247,14 @@ $(BUILD)/colour_controls_test: src/tests/colour_controls_test.c examples/colour/
 check-colour: $(BUILD)/colour_controls_test $(BUILD)/sophia-colour-c
 	$(BUILD)/colour_controls_test
 check: check-colour
+
+# Private revision 16 conformance only. Never linked into installed libraries.
+.PHONY: pt3-peer check-pt3
+pt3-peer: $(BUILD)/pt3-peer
+check-pt3: pt3-peer $(BUILD)/pt3-test
+	$(BUILD)/pt3-test
+$(BUILD)/pt3-peer: src/tests/pt3_peer.c
+$(BUILD)/pt3-test: src/tests/pt3_test.c
+$(BUILD)/pt3-peer $(BUILD)/pt3-test: $(BUILD)/src/pt3/producer.o $(LIBRARIES)
+	$(CC) $(CPPFLAGS) $(CFLAGS) -UNDEBUG $(filter %.c %.o,$^) -L$(BUILD) -lsophia-desktop -lsophia-9p $(LDFLAGS) $(LDLIBS) -o $@
+-include $(BUILD)/src/pt3/producer.d
