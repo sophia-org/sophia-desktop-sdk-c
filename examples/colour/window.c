@@ -9,7 +9,7 @@ struct window {
     struct controls controls;
     struct sm_px_configure latest;
     int dirty, ack, retiring;
-    uint64_t closing, loan_deadline;
+    uint64_t closing, loan_deadline, retry_at;
 };
 
 static void redraw(struct window *w)
@@ -20,11 +20,13 @@ static void redraw(struct window *w)
 static int draw(struct window *w)
 {
     struct sophia_pull *p = &w->session->producer;
-    if (w->closing || w->ack || !w->dirty || p->loan.state.phase != AVAILABLE)
+    if (w->closing || w->ack || !w->dirty || p->loan.state.phase != AVAILABLE ||
+        (w->retry_at && now_ms() < w->retry_at))
         return 0;
     if (sophia_pull_draw(p, w->latest, paint, &w->controls.colour))
         return -1;
     w->dirty = 0;
+    w->retry_at = 0;
     w->loan_deadline = now_ms() + 5000;
     report("COLOUR frame frame=%" PRIu64 " configure=%" PRIu64 " width=%u height=%u colour=%u",
            p->loan.state.frame, p->loan.serial, p->loan.width, p->loan.height, w->controls.colour);
@@ -42,6 +44,10 @@ static int receipt(struct window *w, const struct sophia_app_result *r)
                    p->loan.reason ? "Superseded" : "Accepted");
         if (p->loan.state.phase == AVAILABLE) {
             w->loan_deadline = 0;
+            if (p->loan.reason) {
+                redraw(w);
+                w->retry_at = now_ms() + 500;
+            }
             report("COLOUR released frame=%" PRIu64 " slot=1 generation=%" PRIu64,
                    p->loan.state.frame, p->loan.state.frame);
             return 0;
@@ -303,6 +309,8 @@ int run_window(struct session *s)
         uint64_t end = w.closing ? w.closing : w.loan_deadline;
         if (end && now_ms() >= end)
             return -1;
+        if (!end && !w.ack)
+            end = w.retry_at;
 #else
         if (!w.closing && w.retry && now_ms() >= w.retry && submit(&w))
             return -1;

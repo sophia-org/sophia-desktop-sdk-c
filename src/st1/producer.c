@@ -192,7 +192,9 @@ int st1_window_event(struct st1_window *w, const uint8_t *b, size_t length)
     if (!b || w->sequence == UINT64_MAX)
         return advance(p, 0, FAILED);
     ++w->sequence;
-    if (length == 88 && p->phase == STATUS) {
+    /* A waiting offer may be cancelled before SP1Q. Acceptance still
+     * requires STATUS, and only the exact SP1R returns the source. */
+    if (length == 88 && (p->phase == STATUS || p->phase == REQUEST)) {
         struct sophia_sf_record r;
         const struct sophia_sf_resource_status *s = &r.value.resource_status;
         if (sophia_sf_decode(b, length, &r) ||

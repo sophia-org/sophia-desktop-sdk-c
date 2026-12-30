@@ -50,7 +50,7 @@ static int fill(void *arg, unsigned char *pixels, size_t bytes)
     return 1;
 }
 
-static void frame(struct sophia_pull *p, int fd, unsigned n)
+static void frame(struct sophia_pull *p, int fd, unsigned n, int skip_q)
 {
     uint8_t q[96] = {'S','P','1','Q',96,[8]=41,[16]=42,[24]=43,[48]=1,[76]=2};
     uint8_t status[88] = {88,[4]=1,[6]=33,[8]=41,[40]=41,[48]=42,[56]=1};
@@ -69,14 +69,24 @@ static void frame(struct sophia_pull *p, int fd, unsigned n)
     for (unsigned i = 0; i < bytes; ++i)
         assert(pixels[i] == n);
     written(128);
-    q[32] = 3*n-2;
-    status[24] = 3*n-1;
-    r[32] = 3*n;
+    unsigned seq = p->loan.sequence;
+    if (!skip_q)
+        q[32] = ++seq;
+    status[24] = ++seq;
+    r[32] = ++seq;
     q[40] = q[56] = status[32] = status[64] = r[40] = r[56] = n;
     q[72] = c.width;
     q[80] = bytes;
-    read_pixel(0xab, q, sizeof q);
-    assert(!sophia_pull_event(p, &out));
+    if (!skip_q) {
+        read_pixel(0xab, q, sizeof q);
+        assert(!sophia_pull_event(p, &out));
+    } else {
+        struct st1_window bad = p->loan;
+        status[72] = 2;
+        status[80] = bytes;
+        assert(st1_window_event(&bad, status, sizeof status));
+        status[80] = 0;
+    }
     if (n == 1) {
         configure(2, 3);
         status[72] = 4;
@@ -84,6 +94,15 @@ static void frame(struct sophia_pull *p, int fd, unsigned n)
     } else {
         status[72] = 2;
         status[80] = bytes;
+    }
+    if (skip_q) {
+        const unsigned fields[] = {8, 16, 24, 32, 40, 48, 56, 64, 72, 74, 76, 80};
+        for (size_t i = 0; i < sizeof fields / sizeof fields[0]; ++i) {
+            struct st1_window bad = p->loan;
+            status[fields[i]] ^= 1;
+            assert(st1_window_event(&bad, status, sizeof status));
+            status[fields[i]] ^= 1;
+        }
     }
     read_pixel(0xab, status, sizeof status);
     assert(!sophia_pull_event(p, &out));
@@ -96,7 +115,7 @@ static void frame(struct sophia_pull *p, int fd, unsigned n)
 }
 
 enum fault { CLEAN, MISSING, EXTRA, SHORT, UNSEALED, WRONG_LENGTH, CROSS, DIFFERENT };
-static void exercise(enum fault fault)
+static void exercise(enum fault fault, int skip_q)
 {
     struct sophia_pull p = {0};
     int side[2];
@@ -144,9 +163,9 @@ static void exercise(enum fault fault)
         result = sophia_pull_bind(&p, &out);
         if (fault == CLEAN) {
             assert(!result && p.mapping);
-            frame(&p, fd, 1);
+            frame(&p, fd, 1, skip_q);
             assert(!sophia_pull_fits(&p, (struct sm_px_configure){0xab,2,5,2,120}));
-            frame(&p, fd, 2);
+            frame(&p, fd, 2, 0);
         } else
             assert(result && !p.mapping);
     } else
@@ -160,7 +179,8 @@ int main(void)
 {
     alarm(10);
     for (int i = CLEAN; i <= DIFFERENT; ++i)
-        exercise(i);
+        exercise(i, 0);
+    exercise(CLEAN, 1);
     puts("application pull: Hello19, ACK, sealed source, supersession, reuse and refusals passed");
     return 0;
 }
