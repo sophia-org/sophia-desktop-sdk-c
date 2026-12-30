@@ -1,5 +1,49 @@
 # Extraction and contract provenance
 
+## Host services files v1, revision 2, 2026-12-30
+
+Signed Sophia revision `ba18fa667ec257334e733aa61655dee734df5ac0` supplies
+`docs/sophia-service-files.md`, `protocol/sophia-service-files-v1.kdl` and
+`protocol/golden/sophia-service-files-v1.records`. The copies in `spec/` and
+`spec/golden/` are byte for byte the same, and `spec/SHA256SUMS` checks them.
+The codecs and sessions were written in the SDKs from that contract.
+
+## Application pixels v2, 2026-12-27
+
+The signed Sophia tree `cf7f6583a7d42b82c7577210e2c83d47f9c3cf8d`
+supplies `docs/sophia-application-pixels-v2.md`,
+`protocol/sophia-application-pixels-v2.kdl` and
+`protocol/golden/sophia-application-pixels-v2.tsv`. The copies under
+`spec/` and `spec/golden/` are byte for byte the same. Their SHA-256
+digests are in `spec/SHA256SUMS`. The version 1 files remain unchanged.
+
+The SDKs check 229 records and compare the Hello packet for one setup
+with 16 examples. These checks cover the client side. Session must
+verify the launch separately and decide whether to grant access.
+
+## Draft application files v1, 2026-12-26
+
+Sophia revision `6293924a21494076a989c6c6886cbbbbcb0b52b8` supplies
+`docs/native-application-files.md`, `protocol/sophia-application-files-v1.kdl`
+and `protocol/golden/sophia-application-files-v1.tsv`. All three are unchanged
+at public revision `c97803b0fe3588f154782d295650bc4348750913`. The copies
+under `spec/` keep the upstream draft headers and are checked by SHA-256.
+The input table includes Level 5 in the eighth modifier bit.
+
+## Shared pixel records and image discovery, 2026-12-26
+
+Signed Sophia revision `07cddc781467ecdcccecdec3d2cbbe5738a78417` supplies
+the shared pixel memory contract, its version 1 KDL and four tables, and
+the shell and image channel contracts. The copies in `spec/` and
+`spec/golden/` are checked by `spec/SHA256SUMS`. Both SDKs test the same
+record, layout and admission rows. The fourth table lists the faults used
+to assess test coverage. The channel rows were added after that assessment.
+
+The codec checks bytes. No host gains a storage guarantee, and this change
+does not negotiate shell revision 14 or enable a pixel channel. On a live
+role connection, a wire 11 refusal during image discovery ends that image
+attempt. The client keeps serving the role.
+
 ## WM indicator steps, 2026-12-25
 
 Signed Sophia commit `1b18f176312a1b9d220cb56a7c43f79918af9226` supplies

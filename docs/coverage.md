@@ -1,5 +1,322 @@
 # Desktop SDK coverage
 
+## Private ring replacement checks
+
+A fresh request can make one smaller attempt on a matching pre-grant
+budget refusal. Use two slots at the exact configured size only if this
+reduces capacity or the effective slot count. Continue on the old ring
+until the new Ready. Order all events for a window, even after switching
+rings. Only a confirmed return makes memory eligible for reuse on the
+same connection. Preserve the source geometry and slot generations.
+The active ring supplies the window's latest frame and receipt numbers.
+
+Use `sm_px_replace` once the replacement is ready. Pass late frame
+records to `sm_px_receipt_pair` until the earlier ring has no receipts
+left. Zero-initialize each producer and kept source. Never copy a
+producer or kept source. The kept source owns the original mapping from
+`sm_px_finish_return` through `sm_px_claim_ready`. Drop it and the
+producers on channel loss.
+
+The receipt transcripts exercise the SDK's part on external storage.
+The two Linux joined tests use separate issuer and producer processes.
+They do not enable this policy in a normal launch or qualify a host.
+
+## Native windows in the draft application client
+
+The caller owns the fd and buffers. Start with `sophia_app_connect` and
+`sophia_app_login`, drive the launch client, then give `sophia_app_init` the
+role and its admitted root. Service the 9P pipeline and drain
+`sophia_app_next` until `SOPHIA_9P_AGAIN`. The application client exclusively
+borrows the pipeline. Its replies are copies. `sophia_app_cancel` retires
+the borrowed client. Close the fd and discard the state on loss.
+
+The client opens `app-v1`, `keymap` and each window's `events` and `label`.
+It allows one pending Create. A Retired answer for another window cannot
+settle it. Read app-v1 while writing Retire. Acknowledge each transition
+after handling it. Motion, scroll and End take no Ack. Read keymap data
+in chunks of up to 1,024 bytes under the generation returned by the header.
+On a stale generation, pin again. The caller orders events, interprets the
+keymap, chooses deadlines and decides whether to retry a refusal. A fresh
+connection starts a fresh login and replays nothing.
+
+A window may retire while the client opens its events or label file.
+If the walk ends at a directory, `SOPHIA_APP_PARTIAL_WALK` gives the number of
+directories reached. There is no new fid to clunk and no wire error
+number. Other windows keep their state. A file where the walk requires
+a directory remains a protocol error.
+
+Both SDKs check the same 397 literal rows and use independent scripted
+9P peers. These tests supply an admitted root. The separate Linux
+`application_peer` launch fixture expects two NoPixelPath refusals.
+Live admission and cross-host parity need separate results. The launch
+fixture stops at refusal. It sends no pixels.
+
+Build the separate colour test with
+`make build/application_colour_peer`.
+Give its absolute path to Sophia's `one_window_through_the_sdk` test in
+`SOPHIA_COLOUR_PEER`. The owner supplies a test socket on standard input
+and checks four software images on standard output. This covers creation,
+a partial walk, a label, keymap reads, input, resize and retirement.
+The test supplies admission and never presents pixels to a display.
+
+The same binary serves `reconnect_without_a_pixel_path`. With
+`--reconnect` the test owner supplies a second socket on standard output.
+The client drops a window with its events file open. On the fresh connection
+the old name is absent and two Create requests get `NoPixelPath`.
+Both connections use test admission.
+
+### Sizing a fresh application ring
+
+`sm_px_request_growth` is an optional alternative to asking for the exact
+image size or the channel maximum. It rounds the scaled image plus the
+4,096-byte slot header up to a power of two, starting at 1 MiB. It removes
+the header from the requested pixel capacity and caps the result at the
+channel limit. A Configure outside the limits is refused. Session may
+still refuse the request. The caller chooses the slot count.
+
+The native example asks for two slots. It keeps a ring as long as the
+image fits and jumps straight to the required step on growth. A pre-grant
+budget refusal allows one smaller request with a new number. If both
+requests fail, the client keeps the previous mapping and picture. With
+no earlier ring it retires the window.
+
+
+Session can close a window while the client opens its files. A walk
+that reaches only `windows/`, a stale open, or a stale label write
+makes the client wait up to five seconds for that window's `Retired`
+on `app-v1`. The client sends no new ring request. A walk that reaches
+the window but misses the file is an error. A partial walk creates no
+new fid to close.
+
+If the first size does not fit the grant or the first ring is refused,
+the client asks Session to retire the window. Policy may have closed
+it first. Whether Retire succeeds or answers `ENOENT`, the client reads
+`app-v1` once and requires `Retired` for that window. The write and
+read share a five-second deadline. Other write errors fail immediately.
+
+A late `RingMapped` can get `ESTALE` while the window is still open.
+The client reads the ring file once. A matching `RingRefused` leaves
+the old ring usable. If this was the first ring, the client reports
+the refusal and retires the window. A reply for a different ring or
+a `RingReady` after this error fails the run.
+
+If that read returns `ESTALE`, the client waits up to five seconds
+for the matching `Retired`. A wrong window or a timeout is an error.
+In the window loop, logout may close the 9P stream or image socket
+during this wait. The client reports a disconnect and exits with
+status 0 in either case. A disconnect does not count as `Retired`.
+
+Input can still change the picture after a refusal. The example waits
+for outstanding releases and calls `sm_px_resume_answered` to draw at the
+last size Session accepted. A pending presentation still belongs to its
+original frame. If an intervening draw overwrote the slot, repaint the full
+image. The spent generation stays spent. If no size has been accepted,
+wait for the next Configure. A refusal alone causes no redraw.
+
+The C example keeps both producer objects at fixed addresses.
+It waits for the last release before replacing the writer. On Ready it
+discards the old ring and fills the whole new image. A late Presented
+still belongs to its original frame. Discard frees no source charge on
+this host. The wire format and host permissions stay the same.
+### Reporting application damage
+
+`sm_px_draw_with_damage` and `sm_px_draw_mapped_with_damage`
+take a rectangle in buffer pixels. Supply a complete image on every draw.
+Include every change since the last admitted offer. If admission is
+uncertain, follow the existing custody rules. Send full damage until an
+Outcome accepts a frame for the current Configure, even when the size
+stays the same. An empty rectangle inside the image means no change.
+The original draw calls continue to report full damage. Session decides
+how much it can safely copy.
+
+### Native colour window
+
+This Linux example asks for one 540 by 352 window. Space and a primary
+click advance through three opaque colours. Backspace reverses the order.
+Escape or CloseRequested retires the window. The keys are physical controls.
+The example accepts no text. It acts only on a press under the current
+lease. It ignores repeats and keeps the colour across changes of focus.
+
+Launch it with `--native` through a Sophia native recipe. The launcher
+supplies `SOPHIA_LAUNCH_AUTH_FD` and `SOPHIA_NAMESPACE_DIR`. The program
+takes the relay once at startup, marks it close-on-exec and removes the
+variable. It logs in through the pinned application endpoint.
+
+**This mode explicitly accepts a possible desktop stall and the end of
+the desktop session.** It selects [application pixels v2](../spec/sophia-application-pixels-v2.md)
+before any pixel walk, sends Hello and waits for Ready before Create.
+Only Session may admit a reviewed installed build. There is no fallback.
+
+If the first event is End, the client reports its cause and reads the
+matching Retired. It sends no Ack, Retire or ring request in this case.
+
+The local reply timer starts when the RingRequest write succeeds. It
+allows Session's validation interval plus one second for delivery. This
+does not extend Session's deadline. A deadline refusal (reason 3) leaves
+the existing picture and mapping intact. Only an unadmitted RingRequest
+backs off to one second. Reading Presented may free an answer place
+and lets the client try sooner.
+
+The client uses the sizing policy above. It draws a full BGRA image on the first Configure, on a colour
+change and on resize. It keeps one outstanding offer and reads input while
+waiting for receipts. It reuses the slot only after the matching Released.
+On backpressure it resends the same Offer. The local queue keeps at most
+16 redraws, replacing its newest entry when full. A size outside the
+grant retires the window. Logout ends the process. Another launch starts
+with fresh state. These rules leave the joined colour and reconnect
+fixtures unchanged.
+
+The reference colours in BGRA byte order are `21 48 a5 ff`, `ce 85 17 ff`
+and `91 bf 38 ff`. The program writes a diagnostic line per transition
+or frame receipt on standard error. A local run with a scripted owner can
+check all the pixels in the source. Only a display test can confirm that
+the window appeared.
+
+Build the C example from the SDK root with GNU make.
+
+```sh
+make -j"$(nproc)" BUILD=build/colour-release CFLAGS="-O2 -DNDEBUG" LDFLAGS=-s build/colour-release/sophia-colour-c
+```
+
+The target links the experimental producer from this source tree.
+`make install` omits the example. `make check-colour` builds it and
+tests the controls and pixel fill without launching a session. The Rust
+SDK's optional native fixture can also run this executable by absolute
+path in `SOPHIA_COLOUR_PEER`.
+
+### First application frame
+
+Open `pixel-channel-v1` read-only at the root. Open `pixel-ring-v1` and
+`frames` for reading and writing under the window.
+Use `sophia_app_read_pixel` and `sophia_app_write_pixel`. A successful
+read returns `SOPHIA_APP_READ` with the record in `data[0..bytes]`.
+A ring or frame read may wait while a write on that file goes out.
+The transport checks the record type, length and direction. It accepts
+neither Hello nor a handle on these files. Send those over the separate
+image channel in the direction specified by the contract. Never send
+pixels through 9P. A missing settings file leaves image support off.
+
+Each open consumes a fid. The transport limit still applies. Close files
+you no longer need, such as the label after its update. On reopen, retain
+the last sequence per window and match outstanding receipts in the caller.
+
+The private producer handles one fresh BGRA ring for one window across
+Configures. Use the channel snapshot from the admitted connection and send
+Hello once on its checked image channel. Wait for Ready. Pass the window,
+Configure serial, logical size, scale and a new request number. Three slots
+are a preference. The grant may allow only two.
+
+On Linux, `sophia_ns_image_channel` takes the advertised role path and
+the endpoint leaf from the authenticated Channel. The caller owns the
+nonblocking SEQPACKET socket. Both lookups use the pinned namespace.
+There is no inspection pairing on this socket.
+
+The default request fits the first image. Use `sm_px_request_max` to
+reserve the channel slot ceiling for later sizes. The owner can refuse
+either request. Use `sm_px_reconfigure` for a newer Configure of the same
+window that fits the allocation and channel limits. The callback receives
+only the active BGRA bytes. Fill them all. The mapping, generations,
+in-flight slots and outstanding presentations survive resize.
+
+Only after a definitive `ESTALE` on a new Offer write for a retired
+Configure can the caller use `sm_px_not_admitted` for that exact slot
+and frame. No admission took place. Its generation remains spent. This
+does not apply to a repeated admitted Offer, `EAGAIN`, a refused Outcome
+or transport loss.
+
+Hold a source that arrives early until RingGranted arrives. The authenticated
+Session supplies one close-on-exec descriptor for a fresh fixed-size source.
+The Linux adapter matches both records before mapping, checks the exact
+logical length and maps the whole source once, shared and writable. It
+consumes the descriptor on all paths and closes it before returning
+RingMapped. Only Session resizes or seals the source. A length check cannot
+establish ownership, backing or exclusivity. Other hosts refuse the mapping.
+Never use or drop a fork-excluded mapping in a child.
+
+Pass both records and the descriptor to `sm_px_bind_fd`. Send RingMapped
+and wait for `sm_px_ready` before calling `sm_px_draw_mapped`. Call
+`sm_px_drop` on all terminal paths. Keep the separate `sm_px_bind`,
+`sm_px_mapped` and `sm_px_draw` calls for externally managed storage.
+
+Use one owner. The draw callback writes all pixels and retains no references.
+Abandoning a draw spends its generation. Send the resulting 80-byte Offer
+unchanged on retry. Only an Outcome followed by the matching Released frees
+that use. An accepted frame can get Presented after a newer use of the slot.
+Feed replies from this window in order. Stop on malformed or stale input.
+
+The caller owns deadlines and cancellation. Stop writing and drop the state
+on an uncertain write, disconnect, channel close, ring refusal or revocation.
+A new connection starts from scratch. The first-frame fixture covers no partial damage,
+returned storage, ring replacement or host admission. The 12 rows in
+`first-frame.tsv` cover a synthetic grant and a full frame. They do not
+establish that an image was displayed.
+
+In the experimental archive use `shared_memory/producer.h`. A callback
+returning zero gives `SOPHIA_SM_CHANGED` and leaves the Offer untouched.
+Run `make check-shared-memory`.
+
+### Application pixels, version 2
+
+[Version 2](../spec/sophia-application-pixels-v2.md) is off by default.
+The current Linux path reports zero proved guarantees. Only reviewed
+installed builds of the colour client and `sophia-focus-demo` on the
+Crunch Linux desktop can use the zero minimum. Every other launch is
+ineligible, whatever the word says.
+
+The byte codec preserves the full guarantee word, including zero.
+Bits 5 through 63 are invalid. Version 1 still accepts only 15 and
+31. The application producer applies `SM_PX_COOPERATIVE_MINIMUM` after
+decoding, before the first mapping. For the two eligible programs its value is zero.
+The client may use `sm_px_accept_stall_and_session_loss_v2` only after an
+explicit choice for this connection. This accepts that the desktop
+can stall and the desktop session can end. Never choose it on a retry
+or carry the choice across reconnects.
+
+Session must check the installed build, the allowed desktop and the
+grant independently. Neither the guarantee word nor Hello gives
+permission. Existing descriptor ownership, mapping lifetime and exact
+release rules still apply. The v2 setup uses the same SAW1 channel
+body and sends a version 2 Hello before Create. Each ring family
+checks its own v2 magic. The application file client defaults to v1.
+
+To choose v2 call `sophia_app_accept_stall_and_session_loss_v2` once
+before the first Create or pixel walk. Read `pixel-channel-v2`, check
+the channel and send the v2 Hello on its separate socket. Wait for
+Ready with the matching generation. The client then permits Create and
+the window's `pixel-ring-v2` and `frames` files. The frames still carry
+SAW1. A failed walk cannot select another version. Closed or a queued
+channel clunk stops new submissions. Retirement can still finish.
+
+The caller owns the socket and the received source. A rejected setup
+ends the image attempt. Close any pending handle, release the mapping
+and never try a second version. A reconnect starts with v2 off.
+The [schema](../spec/sophia-application-pixels-v2.kdl) and
+[examples](../spec/golden/sophia-application-pixels-v2.tsv) cover the
+wire format. Installing the SDK alone gives no application access.
+
+## 9P refusals, 2026-12-26
+
+The client test compares all 23 named wire errors with literal numbers and
+checks that unlisted replies retain their full 32 bits. The policy and
+notification peers send 11 for an idle read and 35 for a terminal refusal.
+Opening a policy file can still fail with 11. The Linux handoff fixture
+checks both offer and receipt reads. The Rust clients already compare
+these replies with the wire value in `Errno::EAGAIN`.
+
+The portable wire_refusal_test sends 0, 2, 11, 13, 35, 71 and UINT32_MAX
+at both the walk and open of the inspection snapshot and portal API.
+It checks an empty walk as a local failure. It also checks the shell and
+lock file readers after a successful clunk. An oversized file is locally
+invalid. Only an actual refusal returns a wire number.
+
+The shell and lock image peers each refuse walk, open and read on
+each of the three discovery files with wire 11 (Sophia t453). The
+adapter ends discovery for this connection, releases the fid if there
+is one and leaves the role usable. The shell then reads status. The
+lock requests and receives a frame permit. The lock peer also serves
+a mixed set of generations, then a coherent one on a later pass.
+The broader t333 parity gate remains open.
+
 ## Clipboard v2 trial, 2026-12-18
 
 All of these run in `make check`:
@@ -111,6 +428,11 @@ Shell r10 owned-ring producers (`sophia_owned_ring.h`, `sophia_ip_ring_*`,
 settlement, the shared corpus and scripted coverage. Production-export runs
 and client migration remain separate gates.
 
+The [version 1 pixel codec](../src/tests/pixel/README.md) checks the
+application and shell records in the experimental archive against the
+same tables as Rust. Live state tests and host qualification remain open.
+The existing r10 and r13 clients keep their negotiated capabilities.
+
 The [launch operation map](parity/launch.md) compares C's caller-driven
 authentication with Rust, including partial I/O, deadlines and relay ownership.
 
@@ -147,6 +469,7 @@ original scope. An old missing-client statement is not the current inventory.
 | Lock | [Lock map](parity/lock.md): experimental session and uploads, paired export and protected revocation evidence. Contract acceptance remains pending. |
 | Administration | [Administrative map](parity/admin.md): catalog, invocation, custody, status and explicit replacement; five paired production scenarios. |
 | Broker | [Broker map](parity/broker.md): discovery, retained requests, atomic responses, explicit retry and production export evidence. |
+| Host services | [Services map](parity/service.md): provider and reader sessions, checked against golden records and a scripted peer. The `status` line is not covered. |
 | Portal | [Portal map](parity/portal.md): requester transfers and recipient capture/frame operations; refused-End live-cancellation limit remains explicit. |
 
 `compatibility.json` now declares administrative file support. Lock support
@@ -292,6 +615,16 @@ No native or performance qualification is inferred.
 
 Independent observer provisioning is covered in [launch parity](parity/launch.md#independent-grants-december-16).
 The protected peer runs separately under Sophia.
+
+## Experimental source reads
+
+The [storage library](shared-memory.md) checks the three role layouts and
+supports bounded revision 10 shell reads on Linux. The reader test covers
+admission, descriptor lifetime, sharing with a worker and failed units.
+The codec test compares the layout helper against both corpora. A host
+without this import checks geometry, refusal and descriptor cleanup.
+Session owns the live copy and cancellation tests. This archive remains
+outside the installed client libraries.
 
 ## Private WM checkpoint test
 
