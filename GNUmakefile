@@ -270,3 +270,24 @@ $(BUILD)/pull-peer: src/tests/st1_peer.c
 $(BUILD)/pull-test: src/tests/pull_test.c src/tests/panel_vector.h
 $(BUILD)/pull-peer $(BUILD)/pull-test: src/st1/producer.c src/st1/frames.c src/st1/producer.h src/tests/pull_source.h $(LIBRARIES)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -UNDEBUG -DSOPHIA_TEST_PULL $(filter %.c,$^) -L$(BUILD) -lsophia-desktop -lsophia-9p $(LDFLAGS) $(LDLIBS) -o $@
+
+# Opt-in Linux application archive. Build all consumers with the same profile.
+APP_PULL_SRC = src/application_files/client.c src/application_files/results.c src/application_pull/pull.c src/st1/producer.c
+APP_PULL_OBJ = $(patsubst src/%.c,$(BUILD)/pull/%.o,$(APP_PULL_SRC))
+APP_PULL_LIBS = $(BUILD)/libsophia-desktop-pull.a $(BUILD)/libsophia-9p.a
+$(BUILD)/pull/%.o: src/%.c
+	@mkdir -p $(@D)
+	$(CC) $(CPPFLAGS) $(CFLAGS) -DSOPHIA_APPLICATION_PULL -MMD -MP -c $< -o $@
+-include $(APP_PULL_OBJ:.o=.d)
+$(BUILD)/libsophia-desktop-pull.a: $(APP_PULL_OBJ) $(call objects,$(filter-out $(APP_PULL_SRC),$(FILES)) $(ADMIN_FILES) $(PORTAL_FILES) $(BROKER_FILES)) GNUmakefile
+	archive_dir=$$(mktemp -d "$(@D)/archive.XXXXXX") && $(AR) rcs "$$archive_dir/library.a" $(filter %.o,$^) && mv "$$archive_dir/library.a" "$@" && rmdir "$$archive_dir"
+.PHONY: colour-pull
+colour-pull: $(BUILD)/sophia-colour-c-pull
+$(BUILD)/sophia-colour-c-pull: $(COLOUR_SRC) examples/colour/colour.h $(APP_PULL_LIBS)
+	$(CC) $(CPPFLAGS) $(CFLAGS) -DSOPHIA_APPLICATION_PULL $(COLOUR_SRC) $(APP_PULL_LIBS) $(LDFLAGS) $(LDLIBS) -o $@
+
+.PHONY: check-app-pull
+check-app-pull: colour-pull $(BUILD)/application_pull_test
+	$(BUILD)/application_pull_test
+$(BUILD)/application_pull_test: src/tests/application_client_test.c src/tests/application_pull_cases.h $(APP_PULL_LIBS)
+	$(CC) $(CPPFLAGS) $(CFLAGS) -D_GNU_SOURCE -DSOPHIA_APPLICATION_PULL -UNDEBUG $< $(APP_PULL_LIBS) $(LDFLAGS) $(LDLIBS) -o $@

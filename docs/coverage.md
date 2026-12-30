@@ -44,7 +44,33 @@ The client drops a window with its events file open. On the fresh connection
 the old name is absent and two Create requests get `NoPixelPath`.
 Both connections use test admission.
 
-### Native colour window
+### Private Linux application pull build
+
+Run `make colour-pull` to build `build/sophia-colour-c-pull --native`.
+It uses the launch environment and controls described below. This build
+selects only [revision 19](../spec/sophia-pixel-pull-v1.md). It does not
+walk a ring or frames file. Build clients with `-DSOPHIA_APPLICATION_PULL`,
+`src/application_pull/pull.h`, `libsophia-desktop-pull.a` and
+`libsophia-9p.a`. Keep the matching application-client layout and archive
+together. Neither this archive nor the example is installed by default.
+
+After login, read the application channel, send Hello on the matched
+image socket and wait for ChannelReady before Create. After the first
+Configure ACK, receive one sealed source and compare discovery with the
+first pixel file read before mapping. The caller keeps both sockets open,
+owns polling, and must drop the producer on disconnect or protocol failure.
+The draw callback borrows the writable bytes only until it returns.
+Use a single window and one full BGRA offer at a time. The current
+acknowledged Configure must fit the original capacity and 4 MiB.
+The example coalesces changes, retires on oversize and requires request,
+status and matching release even on cancellation. An accepted status
+does not prove presentation. There is no fallback or automatic reconnect.
+
+`make check-app-pull` uses a scripted 9P root and real local descriptors.
+It covers ACK ordering, supersession, identity, source and release checks.
+It does not test launch admission, Rust parity, installation or display.
+
+### Native colour window (v2 comparison build)
 
 This Linux example asks for one 540 by 352 window. Space and a primary
 click advance through three opaque colours. Backspace reverses the order.

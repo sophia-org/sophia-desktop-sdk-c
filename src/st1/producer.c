@@ -107,13 +107,13 @@ int st1_offer(struct st1 *p, uint8_t out[128])
 }
 
 static int control(struct st1 *p, struct binding t, const uint8_t *b, size_t length,
-                   uint64_t sequence)
+                   uint64_t sequence, unsigned reason)
 {
     uint8_t expected[96] = {0};
     int request = p->phase == REQUEST;
     enum st1_phase released = p->mode == ST1_TRANSFER ? RETIRE :
                               p->frame == 1 ? OPEN : COMMIT;
-#ifdef SOPHIA_TEST_PULL
+#if defined(SOPHIA_TEST_PULL) || defined(SOPHIA_APPLICATION_PULL)
     const enum st1_phase requested = STATUS; /* Bytes already in the loan. */
 #else
     const enum st1_phase requested = SENDING;
@@ -128,6 +128,8 @@ static int control(struct st1 *p, struct binding t, const uint8_t *b, size_t len
         rectangle(expected + 64, t);
         sf_put(expected + 80, t.width * t.height * 4, 8);
     }
+    if (!request)
+        sf_put(expected + 88, reason, 8);
     return advance(p, (request || p->phase == RELEASE) && sequence &&
                    length == sizeof expected && !memcmp(b, expected, sizeof expected),
                    request ? requested : released);
@@ -135,7 +137,7 @@ static int control(struct st1 *p, struct binding t, const uint8_t *b, size_t len
 
 int st1_control(struct st1 *p, const uint8_t *b, size_t length, uint64_t sequence)
 {
-    return control(p, shell(p), b, length, sequence);
+    return control(p, shell(p), b, length, sequence, 0);
 }
 
 int st1_sent(struct st1 *p, size_t bytes)
@@ -158,7 +160,7 @@ int st1_status(struct st1 *p, const struct sophia_sf_resource_status *s)
     return status(p, shell(p), s);
 }
 
-#ifdef SOPHIA_TEST_PULL
+#if defined(SOPHIA_TEST_PULL) || defined(SOPHIA_APPLICATION_PULL)
 static struct binding window(const struct st1_window *w)
 {
     return (struct binding){w->grant, w->channel, w->name, w->channel, w->grant,
@@ -175,8 +177,10 @@ int st1_window_discover(struct st1_window *w, const uint8_t *b, size_t length)
 
 int st1_window_offer(struct st1_window *w, uint64_t configure, uint8_t out[128])
 {
-    if (!configure || configure < w->serial || w->state.frame >= UINT64_MAX / 3)
+    if (!configure || configure < w->serial || w->sequence > UINT64_MAX - 3 || !w->width ||
+        !w->height || w->width > 1048576 / w->height)
         return advance(&w->state, 0, FAILED);
+    w->reason = 0;
     w->serial = configure;
     return offer(&w->state, window(w), configure, out);
 }
@@ -184,17 +188,26 @@ int st1_window_offer(struct st1_window *w, uint64_t configure, uint8_t out[128])
 int st1_window_event(struct st1_window *w, const uint8_t *b, size_t length)
 {
     struct st1 *p = &w->state;
-    /* Each accepted window offer has its own contiguous Q, status, R triple. */
-    uint64_t release = 3 * p->frame;
-    if (p->phase == STATUS) {
+    if (!b || w->sequence == UINT64_MAX)
+        return advance(p, 0, FAILED);
+    ++w->sequence;
+    if (length == 88 && p->phase == STATUS) {
         struct sophia_sf_record r;
-        if (length != 88 || sophia_sf_decode(b, length, &r) ||
+        const struct sophia_sf_resource_status *s = &r.value.resource_status;
+        if (sophia_sf_decode(b, length, &r) ||
             r.header.kind != SOPHIA_SF_RESOURCE_STATUS || r.header.epoch != p->epoch ||
-            r.header.submission || r.header.sequence != release - 1)
+            r.header.submission || r.header.sequence != w->sequence)
             return advance(p, 0, FAILED);
-        return status(p, window(w), &r.value.resource_status);
+        if (s->status == 4 && s->reason == 11) {
+            w->reason = s->reason;
+            return advance(p, s->transaction == p->frame &&
+                           s->grant_connection_epoch == p->epoch && s->grant_content_epoch == w->grant &&
+                           s->resource_id == 1 && s->resource_generation == p->frame &&
+                           !s->next_ordinal && !s->admitted_bytes, RELEASE);
+        }
+        return status(p, window(w), s);
     }
-    return control(p, window(w), b, length, p->phase == REQUEST ? release - 2 : release);
+    return control(p, window(w), b, length, w->sequence, w->reason);
 }
 #endif
 

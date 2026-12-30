@@ -4,7 +4,7 @@
 #include "../sophia_shell_files.h"
 
 /* Compile mutually exclusive profiles. Neither negotiates down. */
-#ifdef SOPHIA_TEST_PULL
+#if defined(SOPHIA_TEST_PULL) || defined(SOPHIA_APPLICATION_PULL)
 #define TRANSFER_MAGIC "SP1"
 #define TRANSFER_FILE "pixel-pull-v1"
 #define TRANSFER_BITS UINT64_C(0x10000781)
@@ -42,11 +42,12 @@ int st1_retired(struct st1 *);
 int st1_return(struct st1 *, const struct sophia_sf_resource_released *);
 void st1_cancel(struct st1 *);
 
-#ifdef SOPHIA_TEST_PULL
+#if defined(SOPHIA_TEST_PULL) || defined(SOPHIA_APPLICATION_PULL)
 /* Supply the expected launch and first Configure independently of SP1D. */
 struct st1_window {
     struct st1 state;
-    uint64_t grant, channel, name, serial;
+    uint64_t grant, channel, name, serial, sequence;
+    unsigned reason;
     uint32_t width, height;
 };
 int st1_window_discover(struct st1_window *, const uint8_t *, size_t);
