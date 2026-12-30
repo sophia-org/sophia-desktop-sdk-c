@@ -29,11 +29,12 @@ struct binding {
     uint64_t grant, channel, allocation, output, output_generation;
     uint32_t width, height;
     int window;
+    uint64_t generation, topology, id, resource_generation;
 };
 
 static struct binding shell(const struct st1 *p)
 {
-    return (struct binding){p->epoch, p->epoch, 1, 1, 1, ST1_WIDTH, ST1_HEIGHT, 0};
+    return (struct binding){p->epoch, p->epoch, 1, 1, 1, ST1_WIDTH, ST1_HEIGHT, 0, 1, 1, 0, 0};
 }
 
 static void scope(uint8_t *b, const char *magic, size_t length, uint64_t epoch, struct binding t)
@@ -48,7 +49,7 @@ static void scope(uint8_t *b, const char *magic, size_t length, uint64_t epoch, 
 static void target(uint8_t *b, struct binding t)
 {
     sf_put(b, t.allocation, 8);
-    sf_put(b + 8, 1, 8);
+    sf_put(b + 8, t.generation, 8);
     sf_put(b + 16, t.output, 8);
     sf_put(b + 24, t.output_generation, 8);
 }
@@ -57,7 +58,7 @@ static int discover(struct st1 *p, struct binding t, const uint8_t *b, size_t le
 {
     uint8_t expected[88];
     scope(expected, TRANSFER_MAGIC "D", sizeof expected, p->epoch, t);
-    sf_put(expected + 32, 1, 8);
+    sf_put(expected + 32, t.topology, 8);
     target(expected + 40, t);
     sf_put(expected + 72, t.width, 8);
     sf_put(expected + 80, t.height, 8);
@@ -79,8 +80,8 @@ static void rectangle(uint8_t *b, struct binding t)
 
 static void resource(uint8_t *b, struct binding t, uint64_t frame)
 {
-    sf_put(b, t.window ? 1 : frame, 8);
-    sf_put(b + 8, t.window ? frame : 1, 8);
+    sf_put(b, t.id ? t.id : t.window ? 1 : frame, 8);
+    sf_put(b + 8, t.id ? t.resource_generation : t.window ? frame : 1, 8);
 }
 
 static int offer(struct st1 *p, struct binding t, uint64_t topology, uint8_t out[128])
@@ -113,12 +114,12 @@ static int control(struct st1 *p, struct binding t, const uint8_t *b, size_t len
     int request = p->phase == REQUEST;
     enum st1_phase released = p->mode == ST1_TRANSFER ? RETIRE :
                               p->frame == 1 ? OPEN : COMMIT;
-#if defined(SOPHIA_TEST_PULL) || defined(SOPHIA_APPLICATION_PULL)
+#if defined(SOPHIA_TEST_PULL) || defined(SOPHIA_APPLICATION_PULL) || defined(SOPHIA_LAUNCHER_PULL)
     const enum st1_phase requested = STATUS; /* Bytes already in the loan. */
 #else
     const enum st1_phase requested = SENDING;
 #endif
-    if (t.window)
+    if (t.window || t.id)
         released = AVAILABLE;
     scope(expected, request ? TRANSFER_MAGIC "Q" : TRANSFER_MAGIC "R", sizeof expected, p->epoch, t);
     sf_put(expected + 32, sequence, 8);
@@ -164,7 +165,7 @@ int st1_status(struct st1 *p, const struct sophia_sf_resource_status *s)
 static struct binding window(const struct st1_window *w)
 {
     return (struct binding){w->grant, w->channel, w->name, w->channel, w->grant,
-                            w->width, w->height, 1};
+                            w->width, w->height, 1, 1, 1, 0, 0};
 }
 
 int st1_window_discover(struct st1_window *w, const uint8_t *b, size_t length)
@@ -234,3 +235,81 @@ int st1_return(struct st1 *p, const struct sophia_sf_resource_released *r)
     p->returned = n;
     return 0;
 }
+
+#ifdef SOPHIA_LAUNCHER_PULL
+#include "launcher.h"
+#include "../shell_files/session_internal.h"
+
+static struct binding launcher(const struct sophia_launcher_pull *p)
+{
+    return (struct binding){p->grant, p->grant, p->allocation, p->output, p->output_generation,
+                            p->width, p->height, 0, p->generation, p->topology, p->id,
+                            p->id ? p->generations[p->id - 1] : 0};
+}
+
+int sophia_launcher_ready(struct sophia_ns *n)
+{
+    struct sophia_sf_client *c = &n->ss->files;
+    struct sophia_launcher_pull *p = c->pull;
+    size_t count;
+    uint32_t error;
+    int r;
+    if (!p || c->terminal)
+        return SOPHIA_9P_INVALID;
+    if (p->loan.phase != DISCOVERY)
+        return p->loan.phase == FAILED ? SOPHIA_9P_INVALID : 0;
+    r = sf_session_file_result(c, &count, &error);
+    if (r == SOPHIA_9P_BUSY)
+        return r;
+    if (r || !c->ctl_open || discover(&p->loan, launcher(p), p->discovery, count))
+        return SOPHIA_9P_INVALID;
+    return 0;
+}
+
+int sophia_launcher_offer(struct sophia_ns *n, uint64_t topology, void *source,
+                          const void *pixels, size_t bytes, uint64_t id)
+{
+    struct sophia_sf_client *c = &n->ss->files;
+    struct sophia_launcher_pull *p = c->pull;
+    const struct sophia_sf_allocation_result *a = sophia_ns_allocation(n);
+    uint8_t out[128];
+    unsigned i;
+    if (!a || !p || !source || !pixels || !c->ctl_open || c->terminal ||
+        p->loan.phase != AVAILABLE || p->id || !id || id > 2 ||
+        p->generations[id - 1] == UINT64_MAX || bytes != p->width * p->height * 4 ||
+        a->allocation_request_id != p->request ||
+        a->allocation_id != p->allocation || a->allocation_generation != p->generation ||
+        topology != p->topology || topology != n->facts_installed ||
+        (n->facts_announced && topology != n->facts_announced))
+        return SOPHIA_9P_INVALID;
+    for (i = 0; i < SOPHIA_NS_RESOURCES; ++i)
+        if (n->resources[i].state != SOPHIA_NS_RESOURCE_FREE && n->resources[i].id == id)
+            return SOPHIA_9P_INVALID;
+    p->id = id;
+    ++p->generations[id - 1];
+    p->reason = 0;
+    if (offer(&p->loan, launcher(p), topology, out))
+        return SOPHIA_9P_INVALID;
+    memcpy(source, pixels, bytes);
+    return sf_session_control_write(c, out, sizeof out);
+}
+
+int sf_pull_control(struct sophia_launcher_pull *p, const uint8_t *b, uint64_t sequence)
+{
+    return !p->id || control(&p->loan, launcher(p), b, 96, sequence, p->reason);
+}
+
+int sf_pull_status(struct sophia_launcher_pull *p, const struct sophia_sf_resource_status *s)
+{
+    int cancel = s->status == 4 && s->reason == 11 && !s->admitted_bytes;
+    if (!p->id || (p->loan.phase != STATUS && !(cancel && p->loan.phase == REQUEST)) ||
+        s->transaction != p->loan.frame || s->grant_connection_epoch != p->loan.epoch ||
+        s->grant_content_epoch != p->grant || s->resource_id != p->id ||
+        s->resource_generation != p->generations[p->id - 1] || s->next_ordinal ||
+        (!cancel && (s->status != 2 || s->reason || s->admitted_bytes != p->width * p->height * 4)))
+        return -1;
+    p->reason = s->reason;
+    p->loan.phase = RELEASE;
+    return 0;
+}
+#endif
