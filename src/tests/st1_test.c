@@ -23,20 +23,7 @@ static const uint8_t release[96] = {
 static const struct sophia_sf_resource_status accepted = {1,41,41,1,1,2,0,0,184320};
 static const struct sophia_sf_resource_released returned = {1000003,41,41,1,1,0};
 
-/* Check the independent C literals against the pinned Session examples. */
-static void vector(FILE *file, const uint8_t *bytes, size_t len)
-{
-    static const char digits[] = "0123456789abcdef";
-    size_t i;
-    for (i = 0; i < 4; ++i)
-        assert(fgetc(file) == bytes[i]);
-    assert(fgetc(file) == '\t');
-    for (i = 0; i < len; ++i) {
-        assert(fgetc(file) == digits[bytes[i] >> 4]);
-        assert(fgetc(file) == digits[bytes[i] & 15]);
-    }
-    assert(fgetc(file) == '\n');
-}
+#include "panel_vector.h"
 
 static void terminal(struct st1 p)
 {

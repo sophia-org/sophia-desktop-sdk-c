@@ -47,3 +47,21 @@ before waiting for settled. The peer requires both Closed and the
 predecessor return, in either order, before printing settled and
 returned. Send exit to disconnect with 2/1 still displayed. These
 events exercise the supplied Session fixture only.
+
+## Private pull candidate
+
+The separate Linux target `make pull-peer` builds
+`build/pull-peer --pull FD [--frames]`. It keeps the stdin and stdout gates
+above and connects only to the role. The harness must bind a single writable
+memfd to this launch and account for all aliases. The peer checks the decimal
+descriptor (at least 3), read/write access, the exact size of 184320 bytes
+and the grow, shrink and seal locks. These checks cannot establish provenance.
+It closes the descriptor after mapping and keeps the mapping until exit.
+
+This target requires revision 19 alone, masks `0x10000781` and `0x10000783`
+with bit 18 added to both only for `--frames`. It opens `pixel-pull-v1`.
+SP1D, SP1O, SP1Q and SP1R use the corresponding ST1 layouts. The peer paints
+the shared source from byte zero before submitting SP1O. SP1Q confirms the
+requested rectangle. No pixel data follows it. Success status and SP1R must
+both arrive before reuse. Run `make check-pull` for local controls.
+The private contract and vectors are pinned in `spec/`. Public defaults stay unchanged.

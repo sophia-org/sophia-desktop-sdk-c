@@ -14,84 +14,128 @@ static int advance(struct st1 *p, int valid, enum st1_phase next)
 
 struct sophia_sf_negotiate st1_hello(const struct st1 *p)
 {
-    return (struct sophia_sf_negotiate){18, 18,
-        p->mode == ST1_FRAMES ? UINT64_C(0x08040781) : UINT64_C(0x08000781)};
+    return (struct sophia_sf_negotiate){TRANSFER_REVISION, TRANSFER_REVISION,
+        TRANSFER_BITS | (p->mode == ST1_FRAMES ? UINT64_C(0x40000) : 0)};
 }
 
 int st1_welcome(struct st1 *p, const struct sophia_sf_negotiated *w)
 {
     return advance(p, p->phase == NEGOTIATING && p->epoch && w->connection_epoch == p->epoch &&
-                   w->selected_revision == 18 && w->capabilities == (st1_hello(p).required_capabilities | 2),
+                   w->selected_revision == TRANSFER_REVISION && w->capabilities == (st1_hello(p).required_capabilities | 2),
                    DISCOVERY);
 }
 
-/* This profile has one topology, allocation and output, all numbered one.
- * Exact fixed records also reject partial rectangles, wrap and nonzero padding. */
-static void scope(uint8_t *b, const char *magic, size_t length, uint64_t epoch)
+struct binding {
+    uint64_t grant, channel, allocation, output, output_generation;
+    uint32_t width, height;
+    int window;
+};
+
+static struct binding shell(const struct st1 *p)
+{
+    return (struct binding){p->epoch, p->epoch, 1, 1, 1, ST1_WIDTH, ST1_HEIGHT, 0};
+}
+
+static void scope(uint8_t *b, const char *magic, size_t length, uint64_t epoch, struct binding t)
 {
     memcpy(b, magic, 4);
     sf_put(b + 4, length, 4);
     sf_put(b + 8, epoch, 8);
-    sf_put(b + 16, epoch, 8);
-    sf_put(b + 24, epoch, 8);
+    sf_put(b + 16, t.grant, 8);
+    sf_put(b + 24, t.channel, 8);
 }
 
-int st1_discover(struct st1 *p, const uint8_t *b, size_t length)
+static void target(uint8_t *b, struct binding t)
+{
+    sf_put(b, t.allocation, 8);
+    sf_put(b + 8, 1, 8);
+    sf_put(b + 16, t.output, 8);
+    sf_put(b + 24, t.output_generation, 8);
+}
+
+static int discover(struct st1 *p, struct binding t, const uint8_t *b, size_t length)
 {
     uint8_t expected[88];
-    size_t i;
-    scope(expected, "ST1D", sizeof expected, p->epoch);
-    for (i = 32; i < 72; i += 8)
-        sf_put(expected + i, 1, 8);
-    sf_put(expected + 72, ST1_WIDTH, 8);
-    sf_put(expected + 80, ST1_HEIGHT, 8);
+    scope(expected, TRANSFER_MAGIC "D", sizeof expected, p->epoch, t);
+    sf_put(expected + 32, 1, 8);
+    target(expected + 40, t);
+    sf_put(expected + 72, t.width, 8);
+    sf_put(expected + 80, t.height, 8);
     return advance(p, p->phase == DISCOVERY && p->epoch && length == sizeof expected &&
                    !memcmp(b, expected, sizeof expected), AVAILABLE);
 }
 
-static void rectangle(uint8_t *b)
+int st1_discover(struct st1 *p, const uint8_t *b, size_t length)
+{
+    return discover(p, shell(p), b, length);
+}
+
+static void rectangle(uint8_t *b, struct binding t)
 {
     memset(b, 0, 8);
-    sf_put(b + 8, ST1_WIDTH, 4);
-    sf_put(b + 12, ST1_HEIGHT, 4);
+    sf_put(b + 8, t.width, 4);
+    sf_put(b + 12, t.height, 4);
+}
+
+static void resource(uint8_t *b, struct binding t, uint64_t frame)
+{
+    sf_put(b, t.window ? 1 : frame, 8);
+    sf_put(b + 8, t.window ? frame : 1, 8);
+}
+
+static int offer(struct st1 *p, struct binding t, uint64_t topology, uint8_t out[128])
+{
+    if (advance(p, p->phase == AVAILABLE && p->frame < UINT64_MAX - 1000002, REQUEST))
+        return -1;
+    p->frame++;
+    scope(out, TRANSFER_MAGIC "O", 128, p->epoch, t);
+    sf_put(out + 32, p->frame, 8);
+    resource(out + 40, t, p->frame);
+    target(out + 56, t);
+    sf_put(out + 88, topology, 8);
+    sf_put(out + 96, t.width, 4);
+    sf_put(out + 100, t.height, 4);
+    sf_put(out + 104, t.width * 4, 4);
+    sf_put(out + 108, 1, 4);
+    rectangle(out + 112, t);
+    return 0;
 }
 
 int st1_offer(struct st1 *p, uint8_t out[128])
 {
-    size_t i;
-    if (advance(p, p->phase == AVAILABLE && p->frame < UINT64_MAX - 1000002, REQUEST))
-        return -1;
-    p->frame++;
-    scope(out, "ST1O", 128, p->epoch);
-    sf_put(out + 32, p->frame, 8);
-    sf_put(out + 40, p->frame, 8);
-    for (i = 48; i < 96; i += 8)
-        sf_put(out + i, 1, 8);
-    sf_put(out + 96, ST1_WIDTH, 4);
-    sf_put(out + 100, ST1_HEIGHT, 4);
-    sf_put(out + 104, ST1_WIDTH * 4, 4);
-    sf_put(out + 108, 1, 4);
-    rectangle(out + 112);
-    return 0;
+    return offer(p, shell(p), 1, out);
+}
+
+static int control(struct st1 *p, struct binding t, const uint8_t *b, size_t length,
+                   uint64_t sequence)
+{
+    uint8_t expected[96] = {0};
+    int request = p->phase == REQUEST;
+    enum st1_phase released = p->mode == ST1_TRANSFER ? RETIRE :
+                              p->frame == 1 ? OPEN : COMMIT;
+#ifdef SOPHIA_TEST_PULL
+    const enum st1_phase requested = STATUS; /* Bytes already in the loan. */
+#else
+    const enum st1_phase requested = SENDING;
+#endif
+    if (t.window)
+        released = AVAILABLE;
+    scope(expected, request ? TRANSFER_MAGIC "Q" : TRANSFER_MAGIC "R", sizeof expected, p->epoch, t);
+    sf_put(expected + 32, sequence, 8);
+    sf_put(expected + 40, p->frame, 8);
+    resource(expected + 48, t, p->frame);
+    if (request) {
+        rectangle(expected + 64, t);
+        sf_put(expected + 80, t.width * t.height * 4, 8);
+    }
+    return advance(p, (request || p->phase == RELEASE) && sequence &&
+                   length == sizeof expected && !memcmp(b, expected, sizeof expected),
+                   request ? requested : released);
 }
 
 int st1_control(struct st1 *p, const uint8_t *b, size_t length, uint64_t sequence)
 {
-    uint8_t expected[96] = {0};
-    int request = p->phase == REQUEST;
-    scope(expected, request ? "ST1Q" : "ST1R", sizeof expected, p->epoch);
-    sf_put(expected + 32, sequence, 8);
-    sf_put(expected + 40, p->frame, 8);
-    sf_put(expected + 48, p->frame, 8);
-    sf_put(expected + 56, 1, 8);
-    if (request) {
-        rectangle(expected + 64);
-        sf_put(expected + 80, ST1_BYTES, 8);
-    }
-    return advance(p, (request || p->phase == RELEASE) && sequence &&
-                   length == sizeof expected && !memcmp(b, expected, sizeof expected),
-                   request ? SENDING : p->mode == ST1_TRANSFER ? RETIRE :
-                   p->frame == 1 ? OPEN : COMMIT);
+    return control(p, shell(p), b, length, sequence);
 }
 
 int st1_sent(struct st1 *p, size_t bytes)
@@ -99,14 +143,60 @@ int st1_sent(struct st1 *p, size_t bytes)
     return advance(p, p->phase == SENDING && bytes == ST1_BYTES, STATUS);
 }
 
-int st1_status(struct st1 *p, const struct sophia_sf_resource_status *s)
+static int status(struct st1 *p, struct binding t, const struct sophia_sf_resource_status *s)
 {
     return advance(p, p->phase == STATUS && s->transaction == p->frame &&
-                   s->grant_connection_epoch == p->epoch && s->grant_content_epoch == p->epoch &&
-                   s->resource_id == p->frame && s->resource_generation == 1 &&
-                   s->status == 2 && !s->reason && !s->next_ordinal && s->admitted_bytes == ST1_BYTES,
-                   RELEASE);
+                   s->grant_connection_epoch == p->epoch && s->grant_content_epoch == t.grant &&
+                   s->resource_id == (t.window ? 1 : p->frame) &&
+                   s->resource_generation == (t.window ? p->frame : 1) &&
+                   s->status == 2 && !s->reason && !s->next_ordinal &&
+                   s->admitted_bytes == t.width * t.height * 4, RELEASE);
 }
+
+int st1_status(struct st1 *p, const struct sophia_sf_resource_status *s)
+{
+    return status(p, shell(p), s);
+}
+
+#ifdef SOPHIA_TEST_PULL
+static struct binding window(const struct st1_window *w)
+{
+    return (struct binding){w->grant, w->channel, w->name, w->channel, w->grant,
+                            w->width, w->height, 1};
+}
+
+int st1_window_discover(struct st1_window *w, const uint8_t *b, size_t length)
+{
+    if (advance(&w->state, w->state.phase == NEGOTIATING && w->grant && w->channel &&
+                w->name && w->width && w->height && w->width <= (4 * 1024 * 1024 / 4) / w->height, DISCOVERY))
+        return -1;
+    return discover(&w->state, window(w), b, length);
+}
+
+int st1_window_offer(struct st1_window *w, uint64_t configure, uint8_t out[128])
+{
+    if (!configure || configure < w->serial || w->state.frame >= UINT64_MAX / 3)
+        return advance(&w->state, 0, FAILED);
+    w->serial = configure;
+    return offer(&w->state, window(w), configure, out);
+}
+
+int st1_window_event(struct st1_window *w, const uint8_t *b, size_t length)
+{
+    struct st1 *p = &w->state;
+    /* Each accepted window offer has its own contiguous Q, status, R triple. */
+    uint64_t release = 3 * p->frame;
+    if (p->phase == STATUS) {
+        struct sophia_sf_record r;
+        if (length != 88 || sophia_sf_decode(b, length, &r) ||
+            r.header.kind != SOPHIA_SF_RESOURCE_STATUS || r.header.epoch != p->epoch ||
+            r.header.submission || r.header.sequence != release - 1)
+            return advance(p, 0, FAILED);
+        return status(p, window(w), &r.value.resource_status);
+    }
+    return control(p, window(w), b, length, p->phase == REQUEST ? release - 2 : release);
+}
+#endif
 
 int st1_retired(struct st1 *p)
 {

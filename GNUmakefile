@@ -255,8 +255,18 @@ check-st1: st1-peer $(BUILD)/st1-test $(BUILD)/st1-frames-test
 	$(BUILD)/st1-test
 	$(BUILD)/st1-frames-test
 $(BUILD)/st1-peer: src/tests/st1_peer.c
-$(BUILD)/st1-test: src/tests/st1_test.c
+$(BUILD)/st1-test: src/tests/st1_test.c src/tests/panel_vector.h
 $(BUILD)/st1-frames-test: src/tests/st1_frames_test.c
 $(BUILD)/st1-peer $(BUILD)/st1-test $(BUILD)/st1-frames-test: $(BUILD)/src/st1/producer.o $(BUILD)/src/st1/frames.o $(LIBRARIES)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -UNDEBUG $(filter %.c %.o,$^) -L$(BUILD) -lsophia-desktop -lsophia-9p $(LDFLAGS) $(LDLIBS) -o $@
 -include $(BUILD)/src/st1/producer.d $(BUILD)/src/st1/frames.d
+
+# Disposable Linux pull experiment. No shared producer object with revision 18.
+.PHONY: pull-peer check-pull
+pull-peer: $(BUILD)/pull-peer
+check-pull: pull-peer $(BUILD)/pull-test
+	$(BUILD)/pull-test
+$(BUILD)/pull-peer: src/tests/st1_peer.c
+$(BUILD)/pull-test: src/tests/pull_test.c src/tests/panel_vector.h
+$(BUILD)/pull-peer $(BUILD)/pull-test: src/st1/producer.c src/st1/frames.c src/st1/producer.h src/tests/pull_source.h $(LIBRARIES)
+	$(CC) $(CPPFLAGS) $(CFLAGS) -UNDEBUG -DSOPHIA_TEST_PULL $(filter %.c,$^) -L$(BUILD) -lsophia-desktop -lsophia-9p $(LDFLAGS) $(LDLIBS) -o $@

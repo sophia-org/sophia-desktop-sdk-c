@@ -20,14 +20,19 @@ static uint8_t storage[65536 * 3], journal[65536];
 static uint32_t root, events, submit, ack, control;
 static uint64_t offset, sequence;
 static size_t cursor, end;
+#ifdef SOPHIA_TEST_PULL
+#include "pull_source.h"
+static uint8_t *source;
+#else
 static int pixels;
+#endif
 
 static void fail(const char *why, int line)
 {
-    fprintf(stderr, "ST1 line %d frame %llu sequence %llu: %s\n", line,
+    fprintf(stderr, TRANSFER_MAGIC " line %d frame %llu sequence %llu: %s\n", line,
             (unsigned long long)panel.frame, (unsigned long long)sequence, why);
     st1_cancel(&panel);
-    exit(1); /* Drop both sockets. Never reconnect or reuse a failed loan. */
+    exit(1); /* Drop all handles. Never reconnect or reuse a failed loan. */
 }
 #define CHECK(x) do { if (!(x)) fail(#x, __LINE__); } while (0)
 
@@ -107,7 +112,7 @@ static void next(uint16_t expected)
             offset += rpc(sophia_9p_read(&wire, events, offset, 65500, &handle), 117);
         CHECK(end - cursor >= 8);
         b = journal + cursor;
-        transfer_event = !memcmp(b, "ST1", 3);
+        transfer_event = !memcmp(b, TRANSFER_MAGIC, 3);
         n = sf_get(b + (transfer_event ? 4 : 0), 4);
         CHECK(n >= 8 && n <= end - cursor);
         sequence++;
@@ -165,12 +170,17 @@ static void candidate(struct sophia_sf_record *record, uint64_t id)
 static void start(char *path)
 {
     uint32_t auth;
+#ifndef SOPHIA_TEST_PULL
     char *base = strrchr(path, '/');
-    struct ucred a, b;
+    struct ucred b;
+#endif
     struct sophia_sf_record record = {0};
     const struct sophia_sf_allocation_result *r = &event.value.allocation_result;
     int fd = connect_path(path);
-    a = peer(fd);
+    struct ucred a = peer(fd);
+#ifdef SOPHIA_TEST_PULL
+    (void)a;
+#endif
     CHECK(!sophia_9p_init(&wire, fd, 65536, 1, 10, storage, sizeof storage));
     rpc(sophia_9p_version(&wire, &handle), 101);
     rpc(sophia_9p_auth(&wire, "", "", &handle, &auth), 103);
@@ -183,11 +193,13 @@ static void start(char *path)
     candidate(&record, 1);
     next(SOPHIA_SF_NEGOTIATED);
     CHECK(!st1_welcome(&panel, &event.value.negotiated));
+#ifndef SOPHIA_TEST_PULL
     CHECK(base && (size_t)(base + 1 - path) + sizeof "pixel-v1.sock" <= sizeof(((struct sockaddr_un *)0)->sun_path));
     strcpy(base + 1, "pixel-v1.sock");
     pixels = connect_path(path);
     b = peer(pixels);
     CHECK(a.pid == b.pid && a.uid == b.uid && a.gid == b.gid);
+#endif
     record.header.kind = SOPHIA_SF_ALLOCATION_REQUEST;
     record.value.allocation_request = (struct sophia_sf_allocation_request){
         .transaction = 1000002, .grant_connection_epoch = panel.epoch,
@@ -202,7 +214,7 @@ static void start(char *path)
           r->allocation_id == 1 && r->allocation_generation == 1 && r->scale_generation == 1 &&
           r->scale_numerator == 1 && r->scale_denominator == 1 &&
           !r->pixel_x && !r->pixel_y && r->pixel_width == ST1_WIDTH && r->pixel_height == ST1_HEIGHT);
-    control = open_file("pixel-transfer-v1", 2);
+    control = open_file(TRANSFER_FILE, 2);
     rpc(sophia_9p_read(&wire, control, 0, 65500, &handle), 117);
     CHECK(!st1_discover(&panel, journal, end));
     cursor = end;
@@ -218,22 +230,36 @@ static void frame_transaction(uint16_t expected)
         next(expected);
 }
 
+static void paint(uint8_t *image)
+{
+    size_t i;
+    for (i = 0; i < ST1_BYTES / 4; i++) {
+        uint64_t m = ((panel.frame << 32) | i) * UINT64_C(0x9e3779b97f4a7c15);
+        sf_put(image + 4*i, (m ^ (m >> 29)) | 0xff000000u, 4);
+    }
+}
+
 static void draw(void)
 {
-    static uint8_t stream[16 + ST1_BYTES];
     struct sophia_sf_record record = {0};
     uint8_t offer[128];
-    size_t i = 0;
+#ifndef SOPHIA_TEST_PULL
+    static uint8_t stream[16 + ST1_BYTES];
+    size_t i;
+#endif
     CHECK(!st1_offer(&panel, offer));
+#ifdef SOPHIA_TEST_PULL
+    paint(source);
+#endif
     put(control, offer, sizeof offer);
     next(0);
+#ifdef SOPHIA_TEST_PULL
+    CHECK(panel.phase == STATUS);
+#else
     CHECK(panel.phase == SENDING);
     sf_put(stream, panel.frame, 8);
     sf_put(stream + 8, ST1_BYTES, 8);
-    for (i = 0; i < ST1_BYTES / 4; i++) {
-        uint64_t m = ((panel.frame << 32) | i) * UINT64_C(0x9e3779b97f4a7c15);
-        sf_put(stream + 16 + 4*i, (m ^ (m >> 29)) | 0xff000000u, 4);
-    }
+    paint(stream + 16);
     i = 0;
     while (i < sizeof stream) {
         ssize_t sent = send(pixels, stream + i, sizeof stream - i, MSG_NOSIGNAL);
@@ -245,6 +271,7 @@ static void draw(void)
         }
     }
     CHECK(!st1_sent(&panel, i - 16));
+#endif
     next(SOPHIA_SF_RESOURCE_STATUS);
     next(0);
     if (panel.mode == ST1_FRAMES) {
@@ -285,6 +312,16 @@ int main(int argc, char **argv)
 {
     char line[256], path[sizeof(((struct sockaddr_un *)0)->sun_path)], *start_path, *space, *tail;
     uint64_t frames;
+#ifdef SOPHIA_TEST_PULL
+    uint64_t fd;
+    CHECK((argc == 3 || argc == 4) && !strcmp(argv[1], "--pull"));
+    fd = number(argv[2], 0, &tail);
+    CHECK(fd >= 3 && fd <= INT_MAX);
+    source = pull_source((int)fd);
+    CHECK(source != MAP_FAILED && !close((int)fd));
+    argc -= 2;
+    argv += 2;
+#endif
     CHECK(argc == 1 || (argc == 2 && !strcmp(argv[1], "--frames")));
     panel.mode = argc == 2 ? ST1_FRAMES : ST1_TRANSFER;
     alarm(30);
@@ -313,7 +350,11 @@ int main(int argc, char **argv)
     CHECK(cursor == end);
     gate("returned", "exit\n");
     sophia_9p_close(&wire);
+#ifdef SOPHIA_TEST_PULL
+    CHECK(!munmap(source, ST1_BYTES));
+#else
     close(pixels);
+#endif
     close(wire.fd);
     return 0;
 }
