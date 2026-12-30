@@ -469,6 +469,7 @@ original scope. An old missing-client statement is not the current inventory.
 | Lock | [Lock map](parity/lock.md): experimental session and uploads, paired export and protected revocation evidence. Contract acceptance remains pending. |
 | Administration | [Administrative map](parity/admin.md): catalog, invocation, custody, status and explicit replacement; five paired production scenarios. |
 | Broker | [Broker map](parity/broker.md): discovery, retained requests, atomic responses, explicit retry and production export evidence. |
+| Host services | [Services map](parity/service.md): provider and reader sessions, checked against golden records and a scripted peer. The `status` line is not covered. |
 | Portal | [Portal map](parity/portal.md): requester transfers and recipient capture/frame operations; refused-End live-cancellation limit remains explicit. |
 
 `compatibility.json` now declares administrative file support. Lock support
