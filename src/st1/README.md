@@ -65,3 +65,12 @@ the shared source from byte zero before submitting SP1O. SP1Q confirms the
 requested rectangle. No pixel data follows it. Success status and SP1R must
 both arrive before reuse. Run `make check-pull` for local controls.
 The private contract and vectors are pinned in `spec/`. Public defaults stay unchanged.
+
+The protected guest uses `--pull FD --protected [--frames]`. The
+launcher also supplies a separate inherited Unix stream named by
+`SOPHIA_LAUNCH_AUTH_FD`. Before sending any 9P request, the peer checks
+that both connected streams have the same live Session owner. If the
+PID namespace hides that owner, both process handles must identify the
+same pidfs object. The peer leaves the launch stream open and silent.
+Any failure ends the attempt. The ordinary fixture still requires a
+visible role peer PID.

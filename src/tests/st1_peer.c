@@ -23,6 +23,7 @@ static size_t cursor, end;
 #ifdef SOPHIA_TEST_PULL
 #include "pull_source.h"
 static uint8_t *source;
+static int relay = -1;
 #else
 static int pixels;
 #endif
@@ -177,9 +178,13 @@ static void start(char *path)
     struct sophia_sf_record record = {0};
     const struct sophia_sf_allocation_result *r = &event.value.allocation_result;
     int fd = connect_path(path);
-    struct ucred a = peer(fd);
 #ifdef SOPHIA_TEST_PULL
-    (void)a;
+    if (relay >= 0)
+        CHECK(pull_session(fd, relay));
+    else
+        (void)peer(fd);
+#else
+    struct ucred a = peer(fd);
 #endif
     CHECK(!sophia_9p_init(&wire, fd, 65536, 1, 10, storage, sizeof storage));
     rpc(sophia_9p_version(&wire, &handle), 101);
@@ -314,9 +319,15 @@ int main(int argc, char **argv)
     uint64_t frames;
 #ifdef SOPHIA_TEST_PULL
     uint64_t fd;
-    CHECK((argc == 3 || argc == 4) && !strcmp(argv[1], "--pull"));
+    CHECK(argc >= 3 && argc <= 5 && !strcmp(argv[1], "--pull"));
     fd = number(argv[2], 0, &tail);
     CHECK(fd >= 3 && fd <= INT_MAX);
+    if (argc >= 4 && !strcmp(argv[3], "--protected")) {
+        relay = pull_relay(getenv("SOPHIA_LAUNCH_AUTH_FD"), (int)fd);
+        CHECK(relay >= 3);
+        --argc;
+        ++argv;
+    }
     source = pull_source((int)fd);
     CHECK(source != MAP_FAILED && !close((int)fd));
     argc -= 2;

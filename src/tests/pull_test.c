@@ -4,9 +4,83 @@
 #include "pull_source.h"
 #include "panel_vector.h"
 #include <assert.h>
+#include <errno.h>
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
+
+static void protected_session(void)
+{
+    static const char *invalid[] = {NULL, "", "0", "1", "2", "-3", "+3", " 3",
+                                    "03", "3 ", "3x", "2147483648", "99999999999999999999"};
+    int role[2], relay[2], packet[2], idle;
+    char decimal[32], byte;
+    size_t i;
+    assert(!socketpair(AF_UNIX, SOCK_STREAM, 0, role));
+    assert(!socketpair(AF_UNIX, SOCK_STREAM, 0, relay));
+    assert(!socketpair(AF_UNIX, SOCK_SEQPACKET, 0, packet));
+    idle = socket(AF_UNIX, SOCK_STREAM, 0);
+    assert(idle >= 3);
+    for (i = 0; i < sizeof invalid / sizeof *invalid; ++i)
+        assert(pull_relay(invalid[i], idle) == -1);
+    snprintf(decimal, sizeof decimal, "%d", relay[0]);
+    assert(pull_relay(decimal, idle) == relay[0]);
+    assert(pull_relay(decimal, relay[0]) == -1);
+    assert(!pull_session(role[0], role[0]));
+    assert(!pull_session(role[0], idle));
+    assert(!pull_session(role[0], packet[0]));
+    assert(!pull_session(packet[0], relay[0]));
+#ifdef SO_PEERPIDFD
+    {
+        struct pollfd pins[2] = {{-1, POLLIN, 0}, {-1, POLLIN, 0}};
+        struct ucred who[2];
+        int sockets[] = {role[0], relay[0]};
+        assert(pull_session(role[0], relay[0]));
+        for (i = 0; i < 2; ++i) {
+            socklen_t n = sizeof(int);
+            assert(!getsockopt(sockets[i], SOL_SOCKET, SO_PEERPIDFD, &pins[i].fd, &n));
+            n = sizeof who[i];
+            assert(!getsockopt(sockets[i], SOL_SOCKET, SO_PEERCRED, &who[i], &n));
+        }
+        assert(pull_identity(who, pins));
+        who[1].pid ^= 1;
+        assert(!pull_identity(who, pins));
+        who[1] = who[0];
+        who[1].gid ^= 1;
+        assert(!pull_identity(who, pins));
+        who[1] = who[0];
+        who[1].uid ^= 1;
+        assert(!pull_identity(who, pins));
+        who[0].uid = who[1].uid;
+        assert(!pull_identity(who, pins));
+        who[0].uid = who[1].uid = geteuid();
+        who[0].pid = who[1].pid = -1;
+        assert(!pull_identity(who, pins));
+        /* Supply hidden PID values, but keep the real socket pidfds. */
+        who[0].pid = who[1].pid = 0;
+#ifdef PID_FS_MAGIC
+        {
+            struct statfs fs;
+            assert(!fstatfs(pins[0].fd, &fs));
+            assert(pull_identity(who, pins) == (fs.f_type == PID_FS_MAGIC));
+        }
+#else
+        assert(!pull_identity(who, pins));
+#endif
+        assert(!close(pins[0].fd) && !close(pins[1].fd));
+        pins[0].fd = pins[1].fd = idle;
+        assert(!pull_identity(who, pins));
+    }
+#else
+    assert(!pull_session(role[0], relay[0]));
+#endif
+    assert(recv(relay[1], &byte, 1, MSG_DONTWAIT) == -1 && errno == EAGAIN);
+    assert(recv(role[1], &byte, 1, MSG_DONTWAIT) == -1 && errno == EAGAIN);
+    assert(!close(relay[1]) && !pull_session(role[0], relay[0]));
+    assert(!close(relay[0]) && pull_relay(decimal, idle) == -1);
+    assert(!close(role[0]) && !close(role[1]) && !close(idle));
+    assert(!close(packet[0]) && !close(packet[1]));
+}
 
 static void source_file(void)
 {
@@ -182,10 +256,11 @@ static void window_profile(void)
 
 int main(void)
 {
+    protected_session();
     source_file();
     window_profile();
     profile(ST1_TRANSFER, 0x10000781);
     profile(ST1_FRAMES, 0x10040781);
-    puts("SP1 window and shell vectors, mapped source, exact negotiation, status and release controls OK");
+    puts("SP1 protected relay, window and shell vectors, mapped source, exact negotiation, status and release controls OK");
     return 0;
 }
