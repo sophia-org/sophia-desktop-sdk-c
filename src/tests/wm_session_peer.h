@@ -21,7 +21,8 @@ enum {
   WP_SUBMIT,
   WP_ACK,
   WP_SNAPSHOT,
-  WP_STATUS
+  WP_STATUS,
+  WP_CHECKPOINT
 };
 struct wm_peer {
   int fd;
@@ -41,6 +42,11 @@ struct wm_peer {
   const char *api; /* Served `api` bytes; null serves the current contract. */
   const char *status; /* Null simulates a server without this file. */
   unsigned status_clunks;
+#ifdef SOPHIA_PRIVATE_WM_CHECKPOINT
+  uint8_t saved[20000];
+  size_t saved_bytes;
+  unsigned save_fault, save_clunks;
+#endif
 };
 static unsigned wm_attached_mode;
 struct wm_rig {
@@ -162,6 +168,10 @@ static inline unsigned wp_name(const uint8_t *name, size_t n) {
   for (i = 0; i < sizeof(names) / sizeof(names[0]); ++i)
     if (strlen(names[i]) == n && !memcmp(name, names[i], n))
       return (unsigned)i + WP_API;
+#ifdef SOPHIA_PRIVATE_WM_CHECKPOINT
+  if (n == 10 && !memcmp(name, "checkpoint", n))
+    return WP_CHECKPOINT;
+#endif
   assert(!"unexpected file");
   return 0;
 }
@@ -200,6 +210,13 @@ static inline void wp_request(struct wm_peer *p, const uint8_t *message) {
     wp_send(p, 111, tag, b, 15);
   } else if (type == 12) {
     unsigned file = p->files[fid];
+#ifdef SOPHIA_PRIVATE_WM_CHECKPOINT
+    if (file == WP_CHECKPOINT) {
+      assert(wp_get(q + 4, 4) == 1);
+      p->saved_bytes = 0;
+      wp_put(b + 13, 1024, 4);
+    }
+#endif
     if (file == WP_TX) {
       ++p->opens;
       if (p->accepted > p->acked) {
@@ -261,6 +278,17 @@ static inline void wp_request(struct wm_peer *p, const uint8_t *message) {
       memcpy(p->tx + p->tx_size, data, count);
       p->tx_size += count;
       wp_count(p, tag, count);
+#ifdef SOPHIA_PRIVATE_WM_CHECKPOINT
+    } else if (file == WP_CHECKPOINT) {
+      assert(count <= 1024 && offset == p->saved_bytes);
+      assert(count <= sizeof(p->saved) - offset);
+      memcpy(p->saved + offset, data, count);
+      p->saved_bytes += count;
+      if (p->save_fault == 1)
+        wp_error(p, tag, 13);
+      else
+        wp_count(p, tag, (offset && p->save_fault == 2) ? count - 1 : count);
+#endif
     } else if (file == WP_ACK) {
       assert(!offset && count == 16 && wp_get(data, 8) == WP_EPOCH);
       assert(wp_get(data + 8, 8) >= p->acked &&
@@ -306,6 +334,10 @@ static inline void wp_request(struct wm_peer *p, const uint8_t *message) {
       }
     }
   } else if (type == 120) {
+#ifdef SOPHIA_PRIVATE_WM_CHECKPOINT
+    if (p->files[fid] == WP_CHECKPOINT)
+      ++p->save_clunks;
+#endif
     if (p->files[fid] == WP_STATUS)
       ++p->status_clunks;
     if (p->files[fid] == WP_SNAPSHOT) {

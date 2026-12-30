@@ -143,6 +143,11 @@ int ws_drive(struct sophia_ws *s) {
     } else if (r != SOPHIA_9P_BUSY)
       return r;
   }
+#ifdef SOPHIA_PRIVATE_WM_CHECKPOINT
+  r = ws_save_drive(s);
+  if (r)
+    return r;
+#endif
   r = ws_tx_drive(s);
   return r ? r : ws_object_drive(s);
 }

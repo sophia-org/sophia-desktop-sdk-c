@@ -98,6 +98,9 @@ int ws_finish(struct sophia_ws *s, int status) {
   s->state = status == SOPHIA_9P_CLOSED ? SOPHIA_WS_CLOSED
              : s->remote_error == 116   ? SOPHIA_WS_STALE
                                         : SOPHIA_WS_FAILED;
+#ifdef SOPHIA_PRIVATE_WM_CHECKPOINT
+  memset(&s->save, 0, sizeof(s->save));
+#endif
   s->event_ready = 0;
   s->object_stage = WS_OBJECT_IDLE;
   return s->terminal;
@@ -131,6 +134,9 @@ static uint64_t earlier(uint64_t a, uint64_t b) {
 }
 static uint64_t deadline(const struct sophia_ws *s) {
   uint64_t d = earlier(s->bootstrap_deadline, s->tx_deadline);
+#ifdef SOPHIA_PRIVATE_WM_CHECKPOINT
+  d = earlier(d, s->save.deadline);
+#endif
   d = earlier(d, s->assembly_deadline);
   d = earlier(d, s->object_deadline);
   return earlier(d, s->fragment_deadline);
@@ -192,6 +198,10 @@ static int drain(struct sophia_ws *s) {
       submit.data = NULL;
       have_submit = 1;
       result = 0;
+#ifdef SOPHIA_PRIVATE_WM_CHECKPOINT
+    } else if (ws_same(&s->save.op, r.handle)) {
+      result = ws_save_reply(s, &r);
+#endif
     } else if (ws_same(&s->event_op, r.handle)) {
       s->event_op.active = 0;
       if (r.type == 7) {

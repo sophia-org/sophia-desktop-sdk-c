@@ -292,3 +292,18 @@ No native or performance qualification is inferred.
 
 Independent observer provisioning is covered in [launch parity](parity/launch.md#independent-grants-december-16).
 The protected peer runs separately under Sophia.
+
+## Private WM checkpoint test
+
+`make check-private-checkpoint` builds an uninstalled test extension with
+`SOPHIA_PRIVATE_WM_CHECKPOINT`. It pairs with the private Session fixture
+over ordinary 9P writes. Only the attached WM session dispatches replies.
+The caller keeps the payload alive and immutable until the save completes,
+the session fails or the caller closes it. A save completes after clunk.
+A refusal, short reply or expired deadline ends the session. The caller
+must not retry an uncertain write.
+
+The test interleaves a WM event with a multi-write save and checks the
+three failure cases. The normal library and public WM contract are
+unchanged. A public extension would require an agreed layout, fixtures
+and equivalent C and Rust coverage before either SDK pin changes.

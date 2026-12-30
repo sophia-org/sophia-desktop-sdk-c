@@ -36,7 +36,23 @@ struct ws_ticket {
   enum sophia_ws_custody custody;
   uint32_t error;
 };
+#ifdef SOPHIA_PRIVATE_WM_CHECKPOINT
+struct ws_save {
+  enum { WS_SAVE_IDLE, WS_SAVE_WALK, WS_SAVE_OPEN, WS_SAVE_HEADER,
+         WS_SAVE_BODY, WS_SAVE_CLUNK } stage;
+  struct ws_operation op;
+  uint64_t transaction, deadline;
+  uint32_t fid, limit;
+  const uint8_t *payload;
+  size_t bytes, written, chunk;
+};
+int ws_save_drive(struct sophia_ws *);
+int ws_save_reply(struct sophia_ws *, const struct sophia_9p_reply *);
+#endif
 struct sophia_ws {
+#ifdef SOPHIA_PRIVATE_WM_CHECKPOINT
+  struct ws_save save;
+#endif
   struct sophia_9p_client owned_wire;
   struct sophia_9p_client *wire;
   struct sophia_ws_config config;

@@ -204,3 +204,12 @@ $(BUILD)/shared_memory_test: src/tests/shared_memory_test.c $(BUILD)/libsophia-s
 check-shared-memory: $(BUILD)/shared_memory_test
 	$< src/tests/shared_memory_layout.tsv
 check: check-shared-memory
+
+# In-tree private fixture only. Keep its opt-in state out of installed libraries.
+.PHONY: check-private-checkpoint
+check-private-checkpoint:
+	@mkdir -p $(BUILD)
+	$(CC) $(CPPFLAGS) $(CFLAGS) -UNDEBUG -DSOPHIA_PRIVATE_WM_CHECKPOINT \
+		src/tests/wm_private_checkpoint_test.c $(NINE_P) src/wm_files/*.c \
+		src/wm_session/*.c $(LDFLAGS) $(LDLIBS) -o $(BUILD)/wm_private_checkpoint_test
+	$(BUILD)/wm_private_checkpoint_test
