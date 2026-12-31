@@ -68,6 +68,13 @@ int sf_r20_commit_decode(const void *src, size_t bytes, const struct sf_r20_limi
                          struct sophia_sft_record *commit, struct sf_r20_target *targets,
                          size_t *count);
 
+/* The targets of one scene, for the panel's commit. */
+struct sf_r20_scene_targets {
+    const struct sf_r20_limits *limits;
+    const struct sf_r20_target *targets;
+    size_t count;
+};
+
 enum {
     SF_R20_POINTER_HOVER = 60,
     SF_R20_POINTER_PRESS = 61,

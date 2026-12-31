@@ -750,4 +750,13 @@ targets. The tests use the selection and Limits tables, every field of the
 pointer records in the layout, the target flags of every pointer row and the
 scene rows without an overlay. No table row runs against a Session. Overlays have
 no codec, and neither does a scene of three surfaces.
-No client here offers revision 20, and no Sophia host accepts it.
+
+An ordinary build offers no revision 20, and no Sophia host accepts it.
+`make TARGET_POINTER=1` builds a separate private library in
+`build/target-pointer` whose panel session can offer exactly 0x70040781 at
+revision 20. It cannot be installed. `src/r20/panel.h` has the calls: the offer,
+a commit with 128 flagged targets, pointer records, `PointerAck` and the answer
+to a held action. The session keeps the revision 19 records for everything else,
+and ends on any other answer from the host. `make TARGET_POINTER=1
+check-target-pointer` runs it against a scripted host, and the revision 19 panel
+test in the same build. It has not run against a Session.

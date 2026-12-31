@@ -10,9 +10,28 @@ enum { SF_PULL_CONTROL = 0xfffe }; /* Internal journal head only. */
 int sf_pull_control(struct sophia_launcher_pull *, const uint8_t *, uint64_t);
 int sf_pull_status(struct sophia_launcher_pull *, const struct sophia_sf_resource_status *);
 #endif
+#ifdef SOPHIA_TARGET_POINTER
+/* src/r20/panel.c. The exact offer, and the hooks of a session that made it. */
+int sf_r20_pointer_offer(const struct sophia_sf_negotiate *);
+int sf_r20_session_limits(struct sophia_sf_client *, size_t bytes);
+int sf_r20_session_event(const struct sophia_sf_client *, const uint8_t *, size_t,
+                         struct sophia_sf_record *);
+int sf_r20_session_follow(struct sophia_sf_client *, size_t bytes);
+int sf_r20_session_request(const struct sophia_sf_client *, const uint8_t *, size_t);
+static inline int sf_session_pointer(const struct sophia_sf_client *c)
+{
+    return c->negotiated && c->profile == SOPHIA_SF_BAR &&
+           c->welcome.selected_revision == SF_R20_REVISION &&
+           c->welcome.capabilities == (SF_R20_BASE | SF_R20_POINTER | 2);
+}
+#endif
 /* The exact revision 19 bar with one optional popout. */
 static inline int sf_session_panel(const struct sophia_sf_client *c)
 {
+#ifdef SOPHIA_TARGET_POINTER
+    if (sf_session_pointer(c))
+        return 1;
+#endif
     return c->negotiated && c->profile == SOPHIA_SF_BAR && c->welcome.selected_revision == 19 &&
            c->welcome.capabilities == SOPHIA_PANEL_WELCOME;
 }

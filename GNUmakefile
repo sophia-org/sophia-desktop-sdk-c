@@ -1,7 +1,7 @@
 PREFIX ?= /usr/local
 LIBDIR ?= $(PREFIX)/lib
 INCLUDEDIR ?= $(PREFIX)/include/sophia-desktop
-BUILD ?= $(if $(filter 1,$(LAUNCHER_PULL)),build/launcher-sdk,build)
+BUILD ?= $(if $(filter 1,$(LAUNCHER_PULL)),build/launcher-sdk,$(if $(filter 1,$(TARGET_POINTER)),build/target-pointer,build))
 VERSION = 0.10.0-dev
 CC ?= cc
 AR ?= ar
@@ -21,6 +21,16 @@ $(error The private launcher profile cannot be installed as the ordinary SDK)
 endif
 CPPFLAGS += -DSOPHIA_LAUNCHER_PULL
 FILES += src/st1/producer.c
+endif
+ifeq ($(TARGET_POINTER),1)
+ifneq ($(filter install,$(MAKECMDGOALS)),)
+$(error The private pointer trial cannot be installed as the ordinary SDK)
+endif
+ifeq ($(LAUNCHER_PULL),1)
+$(error Build the pointer trial and the launcher profile separately)
+endif
+CPPFLAGS += -DSOPHIA_TARGET_POINTER
+FILES += src/r20/panel.c
 endif
 objects = $(patsubst %.c,$(BUILD)/%.o,$(1))
 LIBRARIES = $(BUILD)/libsophia-9p.a $(BUILD)/libsophia-desktop.a
@@ -327,6 +337,14 @@ check-app-pull: colour-pull $(BUILD)/application_pull_test
 	$(BUILD)/application_pull_test
 $(BUILD)/application_pull_test: src/tests/application_client_test.c src/tests/application_pull_cases.h $(APP_PULL_LIBS)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -D_GNU_SOURCE -DSOPHIA_APPLICATION_PULL -UNDEBUG $< $(APP_PULL_LIBS) $(LDFLAGS) $(LDLIBS) -o $@
+
+ifeq ($(TARGET_POINTER),1)
+.PHONY: check-target-pointer
+check-target-pointer: $(BUILD)/r20_panel_test
+	$<
+$(BUILD)/r20_panel_test: src/tests/r20_panel_test.c src/tests/shell_panel_session_test.c src/tests/shell_session_peer.h $(LIBRARIES)
+	$(CC) $(CPPFLAGS) $(CFLAGS) -UNDEBUG $< -L$(BUILD) -lsophia-desktop -lsophia-9p -o $@
+endif
 
 ifeq ($(LAUNCHER_PULL),1)
 .PHONY: check-launcher-pull

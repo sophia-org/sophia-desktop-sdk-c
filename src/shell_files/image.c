@@ -67,6 +67,11 @@ int sf_session_event_decode(const struct sophia_sf_client *c, const uint8_t *b, 
         }
         if (sophia_sf_decode_revision(b, n, c->welcome.selected_revision, r))
             return -1;
+#ifdef SOPHIA_TARGET_POINTER
+    } else if (sf_session_pointer(c)) {
+        if (sf_r20_session_event(c, b, n, r))
+            return -1;
+#endif
     } else if (sf_session_frame(c) || sf_session_focused_labels(c) || sf_session_workspace_wheel(c)
                    ? sophia_sf_decode_revision(b, n, sf_submission_revision(c), r)
                    : sophia_sf_decode(b, n, r))

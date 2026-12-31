@@ -195,6 +195,12 @@ int sophia_ss_panel_has_credit(const struct sophia_ss_panel *a)
 
 int sophia_ss_panel_commit(struct sophia_ss_panel *a, const struct sophia_sft_commit *v, uint64_t *ticket)
 {
+    return ss_panel_commit(a, v, NULL, ticket);
+}
+
+int ss_panel_commit(struct sophia_ss_panel *a, const struct sophia_sft_commit *v,
+                    const struct sf_r20_scene_targets *extra, uint64_t *ticket)
+{
     struct sophia_sf_record record = {0};
     struct sophia_ss *s;
     uint8_t *dst;
@@ -216,7 +222,7 @@ int sophia_ss_panel_commit(struct sophia_ss_panel *a, const struct sophia_sft_co
     record.header = (struct sophia_sf_header){SOPHIA_SFT_COMMIT, s->files.epoch, 1, 0};
     record.value.frame.commit = *v;
     dst = s->queue + s->queue_used;
-    if (sophia_panel_commit(&a->panel, &a->stream, &record, dst, need, &n))
+    if (ss_panel_encode(&a->panel, &a->stream, &record, extra, dst, need, &n))
         return SOPHIA_9P_ARGUMENT;
     if (ss_admit_encoded(s, dst, n, ticket))
         return fail(a);

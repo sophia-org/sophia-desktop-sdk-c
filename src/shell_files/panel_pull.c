@@ -1,6 +1,9 @@
 /* One journal, fid and source for the bar and its optional child. */
 #include "../sophia_shell_panel.h"
 #include "transfer_records.h"
+#ifdef SOPHIA_TARGET_POINTER
+#include "session_internal.h"
+#endif
 
 enum loan_phase { DISCOVERY = 1, AVAILABLE, REQUEST, STATUS, RELEASE, FAILED };
 
@@ -47,7 +50,6 @@ static int discover_site(struct sophia_panel *p, const struct sophia_sf_allocati
         return -1;
     if (i &&
         (!p->limits.max_popouts_per_output || p->limits.max_allocations_per_output < 2 ||
-         a->pixel_width > 1024 || a->pixel_height > 1024 ||
          a->pixel_width > p->limits.max_popout_extent_px ||
          a->pixel_height > p->limits.max_popout_extent_px || !sophia_panel_ready(p) || p->shown[1] ||
          p->next[1] || (p->site[1].allocation_id && !p->dismissed) ||
@@ -76,13 +78,20 @@ int sophia_panel_bind(struct sophia_panel *p, struct sophia_9p_client *wire, uin
                       const struct sophia_sf_limits *limits, const struct sophia_sf_allocation_result *a,
                       uint64_t channel, uint64_t topology, void *source, size_t capacity)
 {
-    if (!p || p->wire || !wire || !h || !w || !a || !channel || !topology || !source ||
+    int exact;
+    if (!h || !w)
+        return -1;
+    exact = h->minimum_revision == 19 && h->maximum_revision == 19 &&
+            h->required_capabilities == SOPHIA_PANEL_REQUIRED && w->selected_revision == 19 &&
+            w->capabilities == SOPHIA_PANEL_WELCOME && w->limits_published;
+#ifdef SOPHIA_TARGET_POINTER
+    exact = exact || (sf_r20_pointer_offer(h) && !sf_r20_reply(h, w));
+#endif
+    if (!exact || !p || p->wire || !wire || !a || !channel || !topology || !source ||
         capacity != SOPHIA_PANEL_BYTES || !a->grant_content_epoch || !limits ||
         limits->grant_connection_epoch != w->connection_epoch ||
         limits->grant_content_epoch != a->grant_content_epoch || !limits->max_resource_ids ||
-        !limits->max_live_resources || h->minimum_revision != 19 || h->maximum_revision != 19 ||
-        h->required_capabilities != SOPHIA_PANEL_REQUIRED || w->selected_revision != 19 ||
-        w->capabilities != SOPHIA_PANEL_WELCOME || !w->connection_epoch || !w->limits_published)
+        !limits->max_live_resources || !w->connection_epoch)
         return -1;
     p->limits = *limits;
     p->wire = wire;

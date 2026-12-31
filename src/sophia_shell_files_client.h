@@ -40,6 +40,9 @@ struct sophia_sf_status {
     uint32_t journal_records, journal_bytes;
     uint8_t available;
 };
+#ifdef SOPHIA_TARGET_POINTER
+#include "shell_files/r20.h"
+#endif
 struct sophia_ss_panel;
 struct sophia_sf_client {
     struct sophia_ss_image *control_image;
@@ -117,6 +120,14 @@ struct sophia_sf_client {
     struct sophia_sf_status status;
 #ifdef SOPHIA_LAUNCHER_PULL
     struct sophia_launcher_pull *pull;
+#endif
+#ifdef SOPHIA_TARGET_POINTER
+    struct {
+        struct sf_r20_limits limits;
+        struct sf_r20_pointer_state state;
+        struct sf_r20_pointer pointer;
+        uint8_t current, answering;
+    } r20;
 #endif
 };
 /* wire must be fresh and exclusively owned by this client until disposal.
