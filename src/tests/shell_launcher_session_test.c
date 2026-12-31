@@ -81,6 +81,68 @@ static void loan(struct rig *r, struct sophia_ns *n, uint64_t id, uint64_t gener
         assert(offer(n, id, generation + 1, 0) == SOPHIA_9P_INVALID);
 }
 
+/* Every request slot is taken. Nothing may change. */
+static void crowded(struct rig *r, struct sophia_ns *n, int rebind)
+{
+    struct sophia_9p_client *w = r->s.files.wire;
+    static struct sophia_ns_pull before;
+    unsigned taken = 0;
+    size_t i;
+    if (!rebind)
+        assert(sophia_ns_pull_fill(n, 32));
+    before = p;
+    for (i = 0; i < w->capacity; i++)
+        if (!w->slots[i].state) {
+            w->slots[i].state = 1;
+            taken |= 1u << i;
+        }
+    assert(taken);
+    assert((rebind ? sophia_ns_pull_rebind(n) : sophia_ns_pull_offer(n, 1, 1)) == SOPHIA_9P_BUSY);
+    assert(!memcmp(&before, &p, sizeof p));
+    for (i = 0; i < w->capacity; i++)
+        if (taken & 1u << i)
+            w->slots[i].state = 0;
+    if (!rebind)
+        sophia_ns_pull_abort(n);
+}
+
+/* ResourceReleased arrives before the write reply: the picture is gone. */
+static void overtaken(struct rig *r, struct sophia_ns *n)
+{
+    uint64_t grant = n->limits.grant_content_epoch, extent = 4 + (2ULL << 32);
+    uint8_t ctrl[96] = "SP1Q";
+    struct sophia_sf_record e = {0};
+    struct sophia_ns_event event;
+    r->p.hold_ring = 1;
+    assert(!offer(n, 1, 1, 7));
+    rig_run(r, 8);
+    peer_put(ctrl + 4, 96, 4);
+    words(ctrl + 8, (uint64_t[]){17, grant, grant, ++r->p.sequence, 1, 1, 1, 0, extent, 32, 0}, 11);
+    peer_raw(&r->p, ctrl, 96);
+    e.header.kind = SOPHIA_SF_RESOURCE_STATUS;
+    e.value.resource_status = (struct sophia_sf_resource_status){1, 17, grant, 1, 1, 2, 0, 0, 32};
+    peer_record(&r->p, &e);
+    rig_run(r, 8);
+    assert(!sophia_ns_next(n, r->now, &event) && event.kind == SOPHIA_NS_EV_RESOURCE);
+    assert(!sophia_ns_done(n));
+    ctrl[3] = 'R';
+    peer_put(ctrl + 32, ++r->p.sequence, 8);
+    words(ctrl + 64, (uint64_t[]){0, 0, 0, 0}, 4);
+    peer_raw(&r->p, ctrl, 96);
+    e.header.kind = SOPHIA_SF_RESOURCE_RELEASED;
+    e.value.resource_released = (struct sophia_sf_resource_released){4, 17, grant, 1, 1, 0};
+    peer_record(&r->p, &e);
+    rig_run(r, 8);
+    assert(!sophia_ns_next(n, r->now, &event) && !event.current && !sophia_ns_pull_ready(n));
+    assert(!sophia_ns_done(n));
+    r->p.hold_ring = 0;
+    peer_count(&r->p, r->p.ring_tag, 128);
+    rig_run(r, 8);
+    rig_ack(r);
+    assert(sophia_ns_pull_ready(n) && !n->resources[0].state);
+    assert(!offer(n, 1, 2, 7));
+}
+
 static void deliver(struct rig *r, struct sophia_ns *n, struct sophia_sf_record *e)
 {
     struct sophia_ns_event event;
@@ -162,6 +224,7 @@ static void reopen(struct rig *r, struct sophia_ns *n, int wrong)
     peer_put(discovery + 4, 88, 4);
     words(discovery + 8, (uint64_t[]){17, grant, grant, 9, 21, wrong == 5 ? 5 : 6, 2, 7, 2, 4}, 10);
     r->p.discovery = discovery;
+    crowded(r, n, 1);
     assert(!sophia_ns_pull_rebind(n));
     assert(sophia_ns_pull_rebind(n) == SOPHIA_9P_INVALID && !sophia_ns_pull_ready(n));
     rig_run(r, 12);
@@ -317,6 +380,11 @@ static void run(int wrong)
         assert(sophia_ss_state(&r.s) == SOPHIA_SS_FAILED);
         goto end;
     }
+    if (wrong == 13) {
+        overtaken(&r, &ns);
+        goto end;
+    }
+    crowded(&r, &ns, 0);
     loan(&r, &ns, 1, 1, 0);
     loan(&r, &ns, 2, 1, 1);
     loan(&r, &ns, 2, 2, 0);
@@ -376,7 +444,7 @@ int main(void)
 {
     int wrong;
     run(-1);
-    for (wrong = 0; HOST && wrong <= 12; ++wrong)
+    for (wrong = 0; HOST && wrong <= 13; ++wrong)
         run(wrong);
     puts(HOST ? "shell launcher session: exact offer, one loan, picture names, cancel and reopening: ok"
               : "shell launcher session: refused on this host; the profile needs Linux x86-64");

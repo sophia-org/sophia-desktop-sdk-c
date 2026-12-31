@@ -3,6 +3,10 @@
 #include "internal.h"
 #include "../shell_files/session_internal.h"
 #include "../shell_session/internal.h"
+#include <stddef.h>
+
+/* A loan is cast to its launcher. */
+typedef char loan_comes_first[offsetof(struct sophia_ns_pull, loan) == 0 ? 1 : -1];
 
 static struct sophia_ns_pull *pull(const struct sophia_ns *n)
 {
@@ -86,8 +90,9 @@ int sophia_ns_pull_rebind(struct sophia_ns *n)
     if (l->panel.wire) {
         if (!sophia_panel_ready(&l->panel))
             return SOPHIA_9P_BUSY;
-        if (sf_panel_discover(&l->panel, a))
-            return SOPHIA_9P_INVALID;
+        r = sf_panel_discover(&l->panel, a);
+        if (r)
+            return r == SOPHIA_9P_BUSY ? r : SOPHIA_9P_INVALID;
     }
     l->bar = *a;
     (void)ss_pump(n->ss, 0);
@@ -128,9 +133,12 @@ int sophia_ns_pull_offer(struct sophia_ns *n, uint64_t id, uint64_t generation)
     /* Settlement needs a free place, and only offers take one. */
     while (free < SOPHIA_NS_RESOURCES && n->resources[free].state != SOPHIA_NS_RESOURCE_FREE)
         free++;
-    if (!p || free == SOPHIA_NS_RESOURCES || !current(p) || !p->loan.panel.filling || n->facts_installed != p->loan.topology ||
-        n->facts_announced != p->loan.topology || sophia_panel_offer(&p->loan.panel, id, generation))
+    if (!p || free == SOPHIA_NS_RESOURCES || !current(p) || !p->loan.panel.filling ||
+        n->facts_installed != p->loan.topology || n->facts_announced != p->loan.topology)
         return SOPHIA_9P_INVALID;
+    r = sophia_panel_offer(&p->loan.panel, id, generation);
+    if (r)
+        return r == SOPHIA_9P_BUSY ? r : SOPHIA_9P_INVALID;
     (void)ss_pump(n->ss, 0);
     return 0;
 }
@@ -153,7 +161,11 @@ int sf_launcher_settled(struct sophia_ss_panel *l, const struct sophia_panel_res
 void sf_launcher_released(struct sophia_ss_panel *l, uint64_t id, uint64_t generation)
 {
     unsigned i;
-    for (i = 0; i < SOPHIA_LAUNCHER_IDS && l->panel.resources[i].id; ++i)
-        if (l->panel.resources[i].id == id && l->panel.resources[i].generation == generation)
-            l->panel.resources[i].admitted = 0;
+    for (i = 0; i < SOPHIA_LAUNCHER_IDS && l->panel.resources[i].id; ++i) {
+        struct sophia_panel_resource *r = &l->panel.resources[i];
+        if (r->id == id && r->generation == generation) {
+            r->admitted = 0;
+            r->retiring = 1;
+        }
+    }
 }
