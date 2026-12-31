@@ -268,6 +268,11 @@ $(BUILD)/sophia-system-c: examples/system/main.c $(LIBRARIES)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $< -L$(BUILD) -lsophia-desktop -lsophia-9p $(LDFLAGS) $(LDLIBS) -o $@
 check: $(BUILD)/sophia-system-c
 
+# A bar with one popout. Launched by Session as a shell component.
+$(BUILD)/sophia-panel-c: examples/panel/main.c $(LIBRARIES)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $< -L$(BUILD) -lsophia-desktop -lsophia-9p $(LDFLAGS) $(LDLIBS) -o $@
+check: $(BUILD)/sophia-panel-c
+
 $(BUILD)/colour_controls_test: src/tests/colour_controls_test.c examples/colour/colour.c examples/colour/colour.h
 	@mkdir -p $(@D)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -UNDEBUG $(filter %.c,$^) $(LDFLAGS) $(LDLIBS) -o $@

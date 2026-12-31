@@ -707,6 +707,9 @@ child. Commit the bar alone to retire the last shown child picture. Wait for
 ResourceReleased before reusing that resource ID. The lower `sophia_panel`
 calls are for a client that runs its own journal.
 
+[`examples/panel/main.c`](../examples/panel/main.c) is a complete client: one
+bar and one popout. Like the other examples, it is not installed.
+
 `shell_panel_session_test` covers this path against a scripted Session, and
 `shell_request_stream_test` checks that older profiles send the same bytes
 as before. No live Session has run it yet.
