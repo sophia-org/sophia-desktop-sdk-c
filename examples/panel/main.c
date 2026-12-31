@@ -27,7 +27,7 @@ enum { POPOUT_WIDTH = 240, POPOUT_HEIGHT = 160 };
 enum { CREATE = 1, RELEASE = 3 };
 enum { GRANTED = 1, REFUSED = 2, RELEASED = 3, INVALIDATED = 4 };
 /* Frame outcomes. */
-enum { PREPARED = 1, PRESENTED = 2 };
+enum { PREPARED = 1, PRESENTED = 2, REJECTED = 3 };
 
 enum use { FREE, LENT, READY, SHOWN, RETIRING };
 /* Two for each surface: one on screen and one for the next frame. */
@@ -51,6 +51,14 @@ static struct sophia_sf_allocation_request asked;
 /* Session cancels frames while locked and copies when memory is short. Try
  * again now and then, not at once. */
 static uint64_t retry_at;
+/* What may end that pause early. The draft of revision 20 sets the rule for a
+ * cancelled cleanup: a frame that only takes the popout away. */
+static enum {
+  OWN,     /* This panel's own choice. Any click or allocation answer ends it. */
+  CLEANUP, /* A cancelled cleanup. One click on the bar ends it. */
+  FULL     /* The attempt after that click was cancelled too. Nothing ends it. */
+} pause_kind;
+static int hurried; /* A click brought the current attempt forward. */
 static uint64_t asked_until, next_transaction = 2, next_picture = 1;
 static uint64_t generation = 1, shown_generation, shown_epoch;
 /* The frame that Session is deciding on, or one with no pictures. */
@@ -210,6 +218,34 @@ static int check_tickets(void) {
   return 0;
 }
 
+/* Session did not take a picture or a frame. A cleanup's wait stays. */
+static void turned_down(uint64_t now) {
+  if (now < retry_at && pause_kind != OWN)
+    return;
+  pause_kind = OWN;
+  retry_at = now + RETRY_MS;
+}
+static void cleanup_cancelled(uint64_t now) {
+  pause_kind = hurried ? FULL : CLEANUP;
+  hurried = 0;
+  retry_at = now + RETRY_MS;
+}
+/* A click on a live target, or an allocation answer. */
+static void resume(int bar_click, uint64_t now) {
+  if (pause_kind == OWN) {
+    retry_at = 0;
+  } else if (pause_kind == CLEANUP && bar_click && now < retry_at) {
+    retry_at = 0;
+    hurried = 1;
+  }
+}
+/* How long to sleep without missing the end of a pause. The session gives its
+ * own limit, or a negative number. */
+static int sleep_ms(int session_wait, uint64_t now) {
+  int wait = session_wait < 0 || session_wait > RETRY_MS ? RETRY_MS : session_wait;
+  return now < retry_at && retry_at - now < (uint64_t)wait ? (int)(retry_at - now) : wait;
+}
+
 static struct picture *find(int popout, enum use use) {
   int i;
   for (i = 0; i < 2; i++)
@@ -266,7 +302,7 @@ static int click(const struct sophia_sf_action *a) {
     fputs("dismissal asks popout closed\n", stderr);
   }
   if (accepted) {
-    retry_at = 0;
+    resume(bar, now_ms());
     show(!popout && !open_popout);
     fprintf(stderr, "click %s wants popout %s\n", popout ? "popout" : "bar",
             open_popout ? "open" : "closed");
@@ -277,7 +313,7 @@ static int click(const struct sophia_sf_action *a) {
 }
 
 static int allocated(const allocation *a) {
-  retry_at = 0;
+  resume(0, now_ms());
   if (a->status == INVALIDATED) {
     if (!popout_granted || !same_site(&sites[1], a->allocation_id, a->allocation_generation))
       return fail("Session took back the bar");
@@ -324,10 +360,15 @@ static int frame_outcome(const struct sophia_sft_outcome *o) {
   if (o->candidate.kind != PRESENTED) {
     /* Pictures accepted for it are still ours to use or give up. */
     fprintf(stderr, "frame not shown reason %u\n", o->candidate.reason);
-    retry_at = now_ms() + RETRY_MS;
+    if (o->candidate.kind == REJECTED && o->candidate.reason == 11 && frame[0]->use == SHOWN &&
+        !frame[1])
+      cleanup_cancelled(now_ms());
+    else
+      turned_down(now_ms());
     frame[0] = frame[1] = NULL;
     return 0;
   }
+  hurried = 0;
   for (i = 0; i < 4; i++) {
     struct picture *p = &pictures[i / 2][i % 2];
     if (p == frame[0] || p == frame[1])
@@ -368,7 +409,7 @@ static int event(const struct sophia_sf_record *e) {
     /* The number is spent, but the picture was not kept. Draw it again. */
     p->use = FREE;
     bar_dirty |= p < pictures[1];
-    retry_at = now_ms() + RETRY_MS;
+    turned_down(now_ms());
     fprintf(stderr, "picture cancelled reason %u\n", v->reason);
     return 0;
   }
@@ -388,7 +429,7 @@ static int event(const struct sophia_sf_record *e) {
       return fail("Session refused the frame stream");
     /* The frame crossed the stream's expiry. Its pictures are still ours. */
     fprintf(stderr, "frame refused reason %u\n", e->value.frame.refused.reason);
-    retry_at = now_ms() + RETRY_MS;
+    turned_down(now_ms());
     frame[0] = frame[1] = NULL;
     return 0;
   default:
@@ -636,9 +677,9 @@ static int run(uint32_t root, void *source) {
   while (!stopping) {
     struct pollfd fd = {sophia_ss_poll_fd(&session), sophia_ss_poll_events(&session), 0};
     const struct sophia_sf_record *e;
-    const int wait = sophia_ss_timeout(&session, now_ms());
+    const uint64_t now = now_ms();
     int status = 0;
-    if (poll(&fd, 1, wait < 0 || wait > 1000 ? 1000 : wait) < 0 && errno != EINTR)
+    if (poll(&fd, 1, sleep_ms(sophia_ss_timeout(&session, now), now)) < 0 && errno != EINTR)
       return fail("poll");
     if (stopping)
       break;

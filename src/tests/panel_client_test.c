@@ -57,6 +57,8 @@ static void reset(int popout, enum use use) {
   frame[0] = frame[1] = NULL;
   bar_dirty = open_popout = 0;
   retry_at = 0;
+  pause_kind = OWN;
+  hurried = 0;
 }
 static struct sophia_sf_record loan(uint16_t status) {
   struct sophia_sf_record r = {0};
@@ -154,11 +156,54 @@ static void ticket_answers(void) {
     }
   }
 }
+/* The same steps as the Rust panel's
+ * a_cancelled_cleanup_waits_in_full_and_one_click_brings_it_forward_once. */
+static void cleanup_pause(void) {
+  struct sophia_sft_outcome o = {0};
+  reset(0, SHOWN);
+  /* Taking the popout away was cancelled. A frame with a new picture is not that. */
+  o.candidate.kind = REJECTED;
+  o.candidate.reason = 11;
+  frame[0] = &pictures[0][0];
+  assert(!frame_outcome(&o) && pause_kind == CLEANUP && retry_at > now_ms());
+  reset(0, READY);
+  frame[0] = &pictures[0][0];
+  assert(!frame_outcome(&o) && pause_kind == OWN && retry_at > now_ms());
+
+  reset(0, FREE);
+  assert(sleep_ms(-1, 1000) == 1000 && sleep_ms(20, 1000) == 20);
+  cleanup_cancelled(1000);
+  /* The panel wakes when the pause ends, whatever woke it before. */
+  assert(sleep_ms(-1, 1999) == 1 && sleep_ms(-1, 2000) == 1000);
+  /* No allocation answer, popout click or cancelled picture moves the end. */
+  resume(0, 1000);
+  turned_down(1500);
+  assert(retry_at == 2000);
+  /* One click on the bar does. If that attempt fails, nothing does. */
+  resume(1, 1000);
+  assert(!retry_at);
+  cleanup_cancelled(1000);
+  resume(1, 1000);
+  assert(retry_at == 2000);
+  /* A click after the pause does not count. The timed attempt ends the rule. */
+  resume(1, 2000);
+  cleanup_cancelled(2000);
+  resume(1, 2000);
+  assert(!retry_at);
+  hurried = 0;
+  /* The panel's own pause ends as before. */
+  turned_down(2000);
+  assert(retry_at == 3000);
+  resume(0, 2000);
+  assert(!retry_at);
+}
+
 int main(void) {
   cancelled_loans();
   refused_frame();
   crossed_release();
   ticket_answers();
-  puts("panel client: cancelled loans, refused frames, a crossed release and tickets: ok");
+  cleanup_pause();
+  puts("panel client: cancelled loans, refused frames, a crossed release, tickets and cleanup pause: ok");
   return 0;
 }
