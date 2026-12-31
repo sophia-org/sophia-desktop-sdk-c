@@ -698,3 +698,11 @@ child picture. Wait for ResourceReleased before reusing that resource ID.
 headers and ordinary libraries with the golden records and a socket pair.
 [Ownership and test limits](../src/st1/README.md#private-bar-and-popout-control)
 describe what still needs a live Session.
+
+## Shell revision 20, not supported
+
+The [revision 20 draft](../spec/sophia-shell-r20.md), its
+[layout](../spec/sophia-shell-r20.kdl) and its golden tables
+`spec/golden/sophia-shell-r20-*.tsv` are pinned copies only. This SDK has no
+codec or client for them and never offers revision 20. No Sophia host
+accepts it either.
