@@ -87,13 +87,13 @@ static int initialize(struct sophia_sf_client *c, struct sophia_9p_client *wire,
     if (profile == SOPHIA_SF_LAUNCHER || profile == SOPHIA_SF_DOCK) {
         unsigned revision = profile == SOPHIA_SF_LAUNCHER ? 7 : 8;
         uint64_t mask = profile == SOPHIA_SF_LAUNCHER ? 0x9a0 : 0x11a2;
-#ifdef SOPHIA_LAUNCHER_PULL
-        if (offer.required_capabilities == SOPHIA_LAUNCHER_PULL_MASK) {
-            if (!attached || profile != SOPHIA_SF_LAUNCHER ||
-                offer.minimum_revision != 19 || offer.maximum_revision != 19)
+#if defined(__linux__) && defined(__x86_64__)
+        if (profile == SOPHIA_SF_LAUNCHER && attached &&
+            offer.required_capabilities == SOPHIA_LAUNCHER_CAPABILITIES) {
+            if (offer.minimum_revision != 19 || offer.maximum_revision != 19)
                 return SOPHIA_9P_ARGUMENT;
             revision = 19;
-            mask = SOPHIA_LAUNCHER_PULL_MASK;
+            mask = SOPHIA_LAUNCHER_CAPABILITIES;
         }
 #endif
         /* Image profiles: r9 sealed or r10 owned ring, never both. */

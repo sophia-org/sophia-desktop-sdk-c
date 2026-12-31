@@ -46,7 +46,8 @@ struct sophia_sf_status {
 struct sophia_ss_panel;
 struct sophia_sf_client {
     struct sophia_ss_image *control_image;
-    /* Set only by sophia_ss_panel_bind (sophia_shell_panel.h). */
+    /* The one loan of shared pixels. Set only by sophia_ss_panel_bind for a bar
+     * or sophia_ns_pull_bind for a launcher, where it starts a sophia_ns_pull. */
     struct sophia_ss_panel *panel;
     struct sophia_9p_client *wire;
     uint64_t epoch, next_submission, sequence, consumed_sequence, acked_sequence;
@@ -118,9 +119,6 @@ struct sophia_sf_client {
      * verified value waits here until taken. */
     uint8_t status_pending, status_ready, status_bytes[160];
     struct sophia_sf_status status;
-#ifdef SOPHIA_LAUNCHER_PULL
-    struct sophia_launcher_pull *pull;
-#endif
 #ifdef SOPHIA_TARGET_POINTER
     struct {
         struct sf_r20_limits limits;

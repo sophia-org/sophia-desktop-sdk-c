@@ -674,6 +674,36 @@ return. Its [six layout cases](../spec/golden/sophia-shell-transfer-frames-v1.ts
 exclude embedded images. Both profiles stay outside the installed
 libraries and default build.
 
+## Launcher over shared pixels
+
+The native launcher can draw in one inherited 4 MiB source instead of
+uploading its pictures. The [revision 19 profile](../spec/sophia-shell-pull-v1.md)
+requires and accepts exactly `0x100009a0`, only on an authenticated
+connection on Linux x86-64. Opening, input, frame demand, presentation and
+retirement are those of the other launcher revisions.
+
+[sophia_shell_launcher.h](../src/sophia_shell_launcher.h) is part of the
+ordinary install. Open with `sophia_launcher_hello()` and profile
+`SOPHIA_SF_LAUNCHER`, then bind the source once with `sophia_ns_pull_bind`
+after the first allocation. Call `sophia_ns_pull_rebind` after each later
+one. It never waits: `SOPHIA_9P_BUSY` means the last loan is still open, and
+`SOPHIA_LAUNCHER_PLACE_CHANGED` means the source cannot be used there.
+
+Both SDKs keep the same rules:
+
+- A picture is settled and registered during dispatch, once its status, its
+  return and the write reply have all arrived. A cancelled one must be drawn
+  again. A picture may be shown only on the allocation it was drawn for.
+- The caller names each picture. A new id is higher than every earlier one and
+  starts at generation 1. Each reuse adds exactly 1, also after a cancel. A
+  connection has at most 16 ids, or fewer if Session grants fewer.
+- A new opening may change the size but nothing else. After a change of
+  output, scale or topology the launcher must exit and be started again.
+- A local refusal sends nothing. A wrong loan record, status or discovery
+  ends the session.
+
+`shell_launcher_session_test` covers this against a scripted Session. A live Session has not been tried yet.
+
 ## Private bar and popout profile
 
 The [revision 19 profile](../spec/sophia-shell-pull-v1.md) requires

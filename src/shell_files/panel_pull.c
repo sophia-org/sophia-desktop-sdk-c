@@ -1,9 +1,7 @@
 /* One journal, fid and source for the bar and its optional child. */
 #include "../sophia_shell_panel.h"
-#include "transfer_records.h"
-#ifdef SOPHIA_TARGET_POINTER
 #include "session_internal.h"
-#endif
+#include "transfer_records.h"
 
 enum loan_phase { DISCOVERY = 1, AVAILABLE, REQUEST, STATUS, RELEASE, FAILED };
 
@@ -87,20 +85,34 @@ int sophia_panel_bind(struct sophia_panel *p, struct sophia_9p_client *wire, uin
 #ifdef SOPHIA_TARGET_POINTER
     exact = exact || (sf_r20_pointer_offer(h) && !sf_r20_reply(h, w));
 #endif
-    if (!exact || !p || p->wire || !wire || !a || !channel || !topology || !source ||
+    return exact ? sf_panel_start(p, wire, fid, w->connection_epoch, limits, a, channel, topology,
+                                  source, capacity)
+                 : -1;
+}
+
+int sf_panel_start(struct sophia_panel *p, struct sophia_9p_client *wire, uint32_t fid, uint64_t epoch,
+                   const struct sophia_sf_limits *limits, const struct sophia_sf_allocation_result *a,
+                   uint64_t channel, uint64_t topology, void *source, size_t capacity)
+{
+    if (!p || p->wire || !wire || !a || !channel || !topology || !source ||
         capacity != SOPHIA_PANEL_BYTES || !a->grant_content_epoch || !limits ||
-        limits->grant_connection_epoch != w->connection_epoch ||
+        limits->grant_connection_epoch != epoch ||
         limits->grant_content_epoch != a->grant_content_epoch || !limits->max_resource_ids ||
-        !limits->max_live_resources || !w->connection_epoch)
+        !limits->max_live_resources || !epoch)
         return -1;
     p->limits = *limits;
     p->wire = wire;
     p->fid = fid;
     p->source = source;
-    p->loan.epoch = w->connection_epoch;
+    p->loan.epoch = epoch;
     p->grant = a->grant_content_epoch;
     p->channel = channel;
     p->topology = topology;
+    return discover_site(p, a, 0);
+}
+
+int sf_panel_discover(struct sophia_panel *p, const struct sophia_sf_allocation_result *a)
+{
     return discover_site(p, a, 0);
 }
 

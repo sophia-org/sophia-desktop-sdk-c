@@ -1,7 +1,7 @@
 PREFIX ?= /usr/local
 LIBDIR ?= $(PREFIX)/lib
 INCLUDEDIR ?= $(PREFIX)/include/sophia-desktop
-BUILD ?= $(if $(filter 1,$(LAUNCHER_PULL)),build/launcher-sdk,$(if $(filter 1,$(TARGET_POINTER)),build/target-pointer,build))
+BUILD ?= $(if $(filter 1,$(TARGET_POINTER)),build/target-pointer,build)
 VERSION = 0.10.0-dev
 CC ?= cc
 AR ?= ar
@@ -15,19 +15,9 @@ BROKER_FILES = $(sort $(wildcard src/broker_files/*.c))
 SERVICE_FILES = $(sort $(wildcard src/service_files/*.c))
 PORTAL_FILES = $(sort $(wildcard src/portal_files/*.c))
 FILES = $(sort $(wildcard src/shell_files/*.c src/shell_session/*.c src/native_session/*.c src/wm_files/*.c src/wm_session/*.c src/output_files/*.c src/output_session/*.c src/lock_files/*.c src/launch_auth/*.c src/namespace/*.c src/image_channel/*.c src/image_producer/*.c src/text_files/*.c src/application_files/*.c)) src/desktop_connection.c src/shared_memory/pixel.c
-ifeq ($(LAUNCHER_PULL),1)
-ifneq ($(filter install,$(MAKECMDGOALS)),)
-$(error The private launcher profile cannot be installed as the ordinary SDK)
-endif
-CPPFLAGS += -DSOPHIA_LAUNCHER_PULL
-FILES += src/st1/producer.c
-endif
 ifeq ($(TARGET_POINTER),1)
 ifneq ($(filter install,$(MAKECMDGOALS)),)
 $(error The private pointer trial cannot be installed as the ordinary SDK)
-endif
-ifeq ($(LAUNCHER_PULL),1)
-$(error Build the pointer trial and the launcher profile separately)
 endif
 CPPFLAGS += -DSOPHIA_TARGET_POINTER
 FILES += src/r20/panel.c
@@ -61,7 +51,7 @@ FILE_TESTS = shell_session_attached_test shell_session_status_test sophia_9p_cli
 FILE_TESTS += shell_focused_labels_test
 FILE_TESTS += shell_request_stream_test shell_panel_session_test
 FILE_TESTS += shell_r20_test shell_r20_pointer_test shell_r20_commit_test
-FILE_TESTS += panel_client_test
+FILE_TESTS += panel_client_test shell_launcher_session_test
 $(BUILD)/panel_client_test: examples/panel/main.c
 FILE_TESTS += shell_workspace_wheel_test
 FILE_TESTS += namespace_test provision_result_test wire_refusal_test
@@ -348,14 +338,6 @@ $(BUILD)/r20_trial_test: src/tests/r20_trial_test.c src/r20/trial_panel.c exampl
 $(BUILD)/sophia-slider-c: src/r20/trial_panel.c examples/panel/main.c $(LIBRARIES)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $< -L$(BUILD) -lsophia-desktop -lsophia-9p -o $@
 $(BUILD)/r20_panel_test: src/tests/r20_panel_test.c src/tests/shell_panel_session_test.c src/tests/shell_session_peer.h $(LIBRARIES)
-	$(CC) $(CPPFLAGS) $(CFLAGS) -UNDEBUG $< -L$(BUILD) -lsophia-desktop -lsophia-9p -o $@
-endif
-
-ifeq ($(LAUNCHER_PULL),1)
-.PHONY: check-launcher-pull
-check-launcher-pull: $(BUILD)/launcher_pull_test
-	$<
-$(BUILD)/launcher_pull_test: src/tests/launcher_pull_test.c src/tests/shell_session_peer.h $(LIBRARIES)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -UNDEBUG $< -L$(BUILD) -lsophia-desktop -lsophia-9p -o $@
 endif
 
