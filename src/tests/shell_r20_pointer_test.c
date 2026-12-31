@@ -370,7 +370,7 @@ static void flags_table(void)
         }
     }
     fclose(f);
-    assert(sets == 72 && refused == 9);
+    assert(sets == 94 && refused == 9);
 }
 
 static void target_rows(void)
@@ -685,6 +685,6 @@ int main(void)
     follows();
     cancels();
     refuses();
-    puts("shell revision 20 pointer: 6 records, 72 flag sets, client state: ok");
+    puts("shell revision 20 pointer: 6 records, 94 flag sets, client state: ok");
     return 0;
 }
