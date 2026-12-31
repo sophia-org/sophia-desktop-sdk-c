@@ -1,8 +1,9 @@
 /* One bar with one popout, drawn as plain colours over the protected pull path.
  *
  * Session starts it as a shell component with the `bar` role. Click the square
- * at the left of the bar to open the popout. Click it again, or the square in
- * the popout, to close it. Each step is one line on standard error.
+ * at the left of the bar to open the popout. Click the square in the popout, or
+ * press anywhere outside it, to close it. Each step is one line on standard
+ * error.
  *
  * It uses only installed headers and libraries, on Linux x86-64. */
 #define _POSIX_C_SOURCE 200809L
@@ -13,13 +14,14 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
 #include <unistd.h>
 
-enum { MSIZE = 8192, QUEUE = 65536, OBJECTS = 65536, REPLY_MS = 5000 };
+enum { MSIZE = 8192, QUEUE = 65536, OBJECTS = 65536, REPLY_MS = 5000, RETRY_MS = 1000 };
 enum { POPOUT_WIDTH = 240, POPOUT_HEIGHT = 160 };
 /* Allocation requests and their answers. */
 enum { CREATE = 1, RELEASE = 3 };
@@ -46,6 +48,8 @@ static struct sophia_sf_outputs outputs;
 static struct picture pictures[2][2]; /* The bar's, then the popout's. */
 static allocation sites[2];
 static struct sophia_sf_allocation_request asked;
+/* While locked, Session cancels every frame. Try again now and then. */
+static uint64_t retry_at;
 static uint64_t asked_until, next_transaction = 2, next_picture = 1;
 static uint64_t generation = 1, shown_generation, shown_epoch;
 /* The frame that Session is deciding on, or one with no pictures. */
@@ -57,9 +61,16 @@ static struct {
   int due;
 } objects[SOPHIA_SF_FOCUSED_LABELS + 1];
 static int fetching, thickness;
-static int stream_asked, bound, open_popout, bar_dirty = 1;
+static uint64_t stream;
+static int bound, open_popout, bar_dirty = 1;
 static int popout_granted, popout_dismissed, popout_bound;
 
+/* Session asks a component to stop with SIGTERM and expects a clean exit. */
+static volatile sig_atomic_t stopping;
+static void stop(int signal) {
+  (void)signal;
+  stopping = 1;
+}
 static int fail(const char *what) {
   fprintf(stderr, "sophia-panel-c: %s\n", what);
   return -1;
@@ -232,6 +243,8 @@ static int click(const struct sophia_sf_action *a) {
                        a->target_id == (popout ? 2u : 1u) && a->target_generation == 1 &&
                        a->action_id == 1 && a->kind == 1 && !a->reason &&
                        a->event_id > last_click;
+  /* A press outside the popout. Session takes the space back by itself. */
+  const int dismissed = a->kind == 2 && popout;
   int status;
   if (a->kind == 3) /* Session withdrew it. */
     return 0;
@@ -240,21 +253,29 @@ static int click(const struct sophia_sf_action *a) {
       next_transaction, a->grant_connection_epoch, a->grant_content_epoch, a->output_id,
       a->output_generation, a->candidate_generation, a->presentation_epoch,
       a->interaction_generation, a->allocation_id, a->allocation_generation, a->target_id,
-      a->target_generation, a->action_id, a->event_id, accepted ? 1 : 2};
+      a->target_generation, a->action_id, a->event_id, accepted || dismissed ? 1 : 2};
   if ((status = send_record(&r)) != 0)
     return status;
   next_transaction++;
   if (a->event_id > last_click)
     last_click = a->event_id;
+  if (dismissed) {
+    show(0);
+    fputs("dismissal asks popout closed\n", stderr);
+  }
   if (accepted) {
+    retry_at = 0;
     show(!popout && !open_popout);
     fprintf(stderr, "click %s wants popout %s\n", popout ? "popout" : "bar",
             open_popout ? "open" : "closed");
   }
+  if (!accepted && !dismissed)
+    fputs("click was stale\n", stderr);
   return 0;
 }
 
 static int allocated(const allocation *a) {
+  retry_at = 0;
   if (a->status == INVALIDATED) {
     if (!popout_granted || !same_site(&sites[1], a->allocation_id, a->allocation_generation))
       return fail("Session took back the bar");
@@ -263,8 +284,6 @@ static int allocated(const allocation *a) {
       return fail("the popout was already gone");
     popout_dismissed = 1;
     popout_bound = 0;
-    /* A release that was already on its way will not be answered twice. */
-    asked.operation = 0;
     show(0);
     fputs("popout dismissed by Session\n", stderr);
     return 0;
@@ -280,6 +299,8 @@ static int allocated(const allocation *a) {
   } else if (asked.operation == CREATE && a->status == REFUSED && asked.role == 2) {
     fprintf(stderr, "popout refused reason %u\n", a->reason);
     show(0);
+  } else if (asked.operation == RELEASE && a->status == REFUSED && popout_dismissed) {
+    /* The release crossed Session's own dismissal. The space is gone. */
   } else if (asked.operation == RELEASE && a->status == RELEASED) {
     if (popout_bound &&
         sophia_ss_panel_release_popout(&panel, a->allocation_id, a->allocation_generation))
@@ -301,6 +322,7 @@ static int frame_outcome(const struct sophia_sft_outcome *o) {
   if (o->candidate.kind != PRESENTED) {
     /* Pictures accepted for it are still ours to use or give up. */
     fprintf(stderr, "frame not shown reason %u\n", o->candidate.reason);
+    retry_at = now_ms() + RETRY_MS;
     frame[0] = frame[1] = NULL;
     return 0;
   }
@@ -353,9 +375,15 @@ static int event(const struct sophia_sf_record *e) {
   case SOPHIA_SFT_OUTCOME:
     return frame_outcome(&e->value.frame.outcome);
   case SOPHIA_SFT_REFUSED:
-  case SOPHIA_SFT_CLOSED:
-    return fail("Session ended the frame stream");
-  default: /* Stream opened, or workspace facts that this panel does not draw. */
+    if (e->value.frame.refused.request_kind != SOPHIA_SFT_COMMIT)
+      return fail("Session refused the frame stream");
+    /* The frame crossed the stream's expiry. Its pictures are still ours. */
+    fprintf(stderr, "frame refused reason %u\n", e->value.frame.refused.reason);
+    frame[0] = frame[1] = NULL;
+    return 0;
+  default:
+    /* The stream opened, or closed because its credit went unused. Or
+     * workspace facts that this panel does not draw. */
     return 0;
   }
 }
@@ -440,12 +468,13 @@ static int commit(struct picture *bar, struct picture *popout) {
   struct sophia_sf_candidate *c = &v.candidate;
   uint64_t ticket;
   int i, status;
-  if (!stream_asked) {
-    status = took(sophia_ss_panel_open(&panel, next_transaction, 1, &ticket), ticket);
-    if (!status) {
-      next_transaction++;
-      stream_asked = 1;
-    }
+  if (now_ms() < retry_at)
+    return 0;
+  /* Session closes a stream that idles, so open one when a frame is ready. */
+  if (sophia_ss_frame_drained(&panel.stream)) {
+    status = took(sophia_ss_panel_open(&panel, next_transaction, next_transaction, &ticket), ticket);
+    if (!status)
+      stream = next_transaction++;
     return status;
   }
   if (!sophia_ss_panel_has_credit(&panel))
@@ -456,7 +485,8 @@ static int commit(struct picture *bar, struct picture *popout) {
   c->output_id = sites[0].output_id;
   c->output_generation = sites[0].output_generation;
   c->facts_generation = outputs.facts_generation;
-  c->pacing_permit = c->interaction_generation = 1;
+  c->pacing_permit = stream;
+  c->interaction_generation = 1;
   c->surface_count = c->placement_count = c->target_count = popout ? 2 : 1;
   for (i = 0; i < c->surface_count; i++) {
     const allocation *a = &sites[i];
@@ -591,13 +621,15 @@ static int run(uint32_t root, void *source) {
   if (!storage || !config.object_storage ||
       sophia_ss_open_attached(&session, &role, root, &config, storage, bytes))
     return fail("the shell session did not start");
-  for (;;) {
+  while (!stopping) {
     struct pollfd fd = {sophia_ss_poll_fd(&session), sophia_ss_poll_events(&session), 0};
     const struct sophia_sf_record *e;
     const int wait = sophia_ss_timeout(&session, now_ms());
     int status = 0;
     if (poll(&fd, 1, wait < 0 || wait > 1000 ? 1000 : wait) < 0 && errno != EINTR)
       return fail("poll");
+    if (stopping)
+      break;
     if (sophia_ss_dispatch(&session, fd.revents, 1 << 20, now_ms()))
       return fail("the connection ended");
     if (sophia_ss_state(&session) != SOPHIA_SS_READY)
@@ -613,17 +645,23 @@ static int run(uint32_t root, void *source) {
     if (sophia_ss_ack(&session) < 0)
       return fail("events could not be acknowledged");
   }
+  return 0;
 }
 
 int main(void) {
   void *source = NULL;
   uint32_t root = 0;
+  struct sigaction action = {0};
+  int status = -1;
+  action.sa_handler = stop;
+  if (sigaction(SIGTERM, &action, NULL))
+    return EXIT_FAILURE;
   if (!login(&root, &source))
-    (void)run(root, source);
+    status = run(root, source);
   /* The session is over: nothing draws, so the borrowed parts can go. */
   sophia_ss_close(&session);
   if (source)
     (void)sophia_panel_source_unmap(source);
   sophia_session_pins_close(&pins);
-  return EXIT_FAILURE;
+  return status ? EXIT_FAILURE : EXIT_SUCCESS;
 }

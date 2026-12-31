@@ -712,7 +712,16 @@ bar and one popout. Like the other examples, it is not installed.
 
 `shell_panel_session_test` covers this path against a scripted Session, and
 `shell_request_stream_test` checks that older profiles send the same bytes
-as before. No live Session has run it yet.
+as before. On 2026-12-31 the example ran against a live Session, built from
+Sophia `d7aec6cc7` with `native-pixel-popout`, in a disposable virtual machine
+with one 1280x800 output. It opened and closed its popout by click, by a press
+outside it and by a lock, came back after unlock and left at logout.
+
+Expect these from a live Session. It closes a frame stream whose credit goes
+unused, so open the next one when a frame is ready
+(`sophia_ss_frame_drained(&panel.stream)`). It cancels every frame while locked,
+so wait before trying again. A press outside the popout arrives as an Action of
+kind 2, to acknowledge.
 
 `make check` includes `make check-panel-pair`. It tests the installable
 headers and ordinary libraries with the golden records and a socket pair.
