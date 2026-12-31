@@ -56,8 +56,8 @@ Headers install under `include/sophia-desktop`, except the experimental
 For the transport alone, link `-lsophia-9p`.
 
 The default library includes `sophia_shell_panel.h` for a protected bar
-and one optional popout on Linux x86-64. Use `sophia_panel_hello()` on
-the authenticated shell connection. The [profile and ownership
+and one optional popout on Linux x86-64. Open the authenticated shell
+session with `sophia_panel_hello()` and drive it with `sophia_ss_panel`. The [profile and ownership
 rules](docs/coverage.md#private-bar-and-popout-profile) still require a
 matched Session and an exclusive source from the launcher.
 

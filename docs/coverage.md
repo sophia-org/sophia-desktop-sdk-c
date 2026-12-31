@@ -683,16 +683,33 @@ picture. Even a cancelled loan needs a matching source return and write
 receipt before reuse. Ordinary single-surface clients keep their limits.
 
 The ordinary install includes [sophia_shell_panel.h](../src/sophia_shell_panel.h)
-in the `sophia-desktop` package. On Linux x86-64 the caller supplies the
-authenticated connection, grants, one 4 MiB exclusive source, frame stream
-and ordered journal. Use `sophia_panel_hello()` to offer this profile and
-`sophia_panel_bind` after the bar grant. Keep the panel at a stable address.
-Its buffers and handles are borrowed until disconnect.
+in the `sophia-desktop` package. The profile runs only on Linux x86-64. To
+start, a client:
 
-After the child grant call `sophia_panel_popout` and wait for
-`sophia_panel_ready`. On dismissal, `sophia_panel_release_popout` ends
-permission to draw the child. Commit the bar alone to retire the last shown
-child picture. Wait for ResourceReleased before reusing that resource ID.
+1. Checks the role and launch sockets with `sophia_session_pins_open`
+   before sending anything on either, and keeps the pins until disconnect.
+2. Signs in, then calls `sophia_ss_open_attached` or its staging variant
+   with profile `SOPHIA_SF_BAR` and the `sophia_panel_hello` offer. No other
+   bar offer or welcome at revision 19 is accepted, nor any on a bare fd.
+3. Maps the launcher's source once with `sophia_panel_source_map`.
+4. Calls `sophia_ss_panel_bind` after the bar grant.
+
+`sophia_ss_panel` then owns the control file, the frame stream and the loan.
+Session events still reach the caller, each already applied once. Wait for
+`sophia_ss_panel_ready` before drawing. It covers the loan's status, return
+and write reply in any order, but says nothing about the picture itself,
+which still needs its retirement and ResourceReleased. `sophia_ss_panel_commit`
+and `sophia_ss_panel_retire` check for queue room before changing anything.
+
+After the child grant call `sophia_ss_panel_popout` and wait for ready. On
+dismissal, `sophia_ss_panel_release_popout` ends permission to draw the
+child. Commit the bar alone to retire the last shown child picture. Wait for
+ResourceReleased before reusing that resource ID. The lower `sophia_panel`
+calls are for a client that runs its own journal.
+
+`shell_panel_session_test` covers this path against a scripted Session, and
+`shell_request_stream_test` checks that older profiles send the same bytes
+as before. No live Session has run it yet.
 
 `make check` includes `make check-panel-pair`. It tests the installable
 headers and ordinary libraries with the golden records and a socket pair.
