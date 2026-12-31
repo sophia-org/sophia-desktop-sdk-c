@@ -760,3 +760,6 @@ to a held action. The session keeps the revision 19 records for everything else,
 and ends on any other answer from the host. `make TARGET_POINTER=1
 check-target-pointer` runs it against a scripted host, and the revision 19 panel
 test in the same build. It has not run against a Session.
+`build/target-pointer/sophia-slider-c` is the example panel with one slider that
+takes the wheel and a drag, for a disposable desktop only. It prints each record
+and ack.

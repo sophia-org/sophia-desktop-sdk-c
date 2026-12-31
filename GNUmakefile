@@ -340,8 +340,13 @@ $(BUILD)/application_pull_test: src/tests/application_client_test.c src/tests/ap
 
 ifeq ($(TARGET_POINTER),1)
 .PHONY: check-target-pointer
-check-target-pointer: $(BUILD)/r20_panel_test
-	$<
+check-target-pointer: $(BUILD)/r20_panel_test $(BUILD)/r20_trial_test $(BUILD)/sophia-slider-c
+	$(BUILD)/r20_panel_test
+	$(BUILD)/r20_trial_test
+$(BUILD)/r20_trial_test: src/tests/r20_trial_test.c src/r20/trial_panel.c examples/panel/main.c $(LIBRARIES)
+	$(CC) $(CPPFLAGS) $(CFLAGS) -UNDEBUG $< -L$(BUILD) -lsophia-desktop -lsophia-9p -o $@
+$(BUILD)/sophia-slider-c: src/r20/trial_panel.c examples/panel/main.c $(LIBRARIES)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $< -L$(BUILD) -lsophia-desktop -lsophia-9p -o $@
 $(BUILD)/r20_panel_test: src/tests/r20_panel_test.c src/tests/shell_panel_session_test.c src/tests/shell_session_peer.h $(LIBRARIES)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -UNDEBUG $< -L$(BUILD) -lsophia-desktop -lsophia-9p -o $@
 endif
