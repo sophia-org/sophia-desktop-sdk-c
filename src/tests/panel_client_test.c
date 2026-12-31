@@ -8,6 +8,8 @@
 #define sophia_ss_panel_ready fake_ready
 #define sophia_ss_panel_has_credit fake_credit
 #define sophia_ss_frame_drained fake_drained
+#define sophia_ss_object fake_object
+#define sophia_ss_object_result fake_result
 #include "../../examples/panel/main.c"
 #undef main
 #include <assert.h>
@@ -45,6 +47,17 @@ int fake_ready(const struct sophia_ss_panel *p) {
 int fake_credit(const struct sophia_ss_panel *p) {
   (void)p;
   return 1;
+}
+static struct sophia_sf_record object;
+int fake_object(struct sophia_ss *s, uint16_t kind, uint64_t generation, uint64_t qid) {
+  (void)s, (void)qid;
+  assert(kind == SOPHIA_SF_OUTPUTS && generation == object.value.outputs.facts_generation);
+  return 0;
+}
+int fake_result(struct sophia_ss *s, const struct sophia_sf_record **r) {
+  (void)s;
+  *r = &object;
+  return 0;
 }
 int fake_drained(const struct sophia_ss_frame_stream *s) {
   (void)s;
@@ -214,12 +227,34 @@ static void cleanup_pause(void) {
   assert(!retry_at);
 }
 
+/* The same two cases as the Rust panel's
+ * unchanged_outputs_are_read_and_changed_outputs_end_the_panel. */
+static void changed_outputs(void) {
+  struct sophia_sf_record news = {0};
+  uint64_t generation;
+  outputs.output_count = 1;
+  outputs.facts_generation = 9;
+  object.header.kind = SOPHIA_SF_OUTPUTS;
+  object.value.outputs.output_count = 1;
+  news.header.kind = SOPHIA_SF_OBJECT_PUBLISHED;
+  news.value.object_published.object_kind = SOPHIA_SF_OUTPUTS;
+  for (generation = 9; generation <= 10; generation++) {
+    object.value.outputs.facts_generation = generation;
+    news.value.object_published.generation = generation;
+    news.value.object_published.qid = generation;
+    assert(!event(&news) && !fetch() && fetching);
+    assert(fetch() == (generation == 9 ? 0 : -1) && !fetching);
+  }
+}
+
 int main(void) {
   cancelled_loans();
   refused_frame();
   crossed_release();
   ticket_answers();
   cleanup_pause();
-  puts("panel client: cancelled loans, refused frames, a crossed release, tickets and cleanup pause: ok");
+  changed_outputs();
+  puts("panel client: cancelled loans, refused frames, a crossed release, tickets, cleanup pause and "
+       "changed outputs: ok");
   return 0;
 }
