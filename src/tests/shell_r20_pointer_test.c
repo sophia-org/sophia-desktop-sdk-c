@@ -489,31 +489,35 @@ static void follows(void)
     tell(&s, over(5, other, 4), 28, 28);
     tell(&s, end(6, 1, 1, 0), 28, 0);
     a = action(7, 1);
+    assert(sf_r20_pointer_action(&s, &a.value.action) == -1); /* hover is on another target */
+    a.value.action.target_id = 28;
     assert(!sf_r20_pointer_action(&s, &a.value.action));
     /* A cancel repeats the id, and says nothing about the pointer. */
-    a = action(7, 3);
+    a.value.action.kind = 3;
     assert(!sf_r20_pointer_action(&s, &a.value.action) && s.hover.target_id == 28);
     acked(&s, 1, 4);
     acked(&s, 0, 0);
     /* drag-one-axis, then steps. The kinds are acknowledged apart. */
-    tell(&s, press(8, place, 2), 28, 18);
-    tell(&s, drag(9, 2, 0, 0, 1), 28, 18);
-    tell(&s, drag(10, 2, 256, 1, 2), 28, 18);
-    tell(&s, end(11, 2, 1, 0), 28, 0);
-    tell(&s, steps(12, 1, 1), 28, 0);
+    tell(&s, over(8, place, 5), 18, 0);
+    tell(&s, press(9, place, 2), 18, 18);
+    tell(&s, drag(10, 2, 0, 0, 1), 18, 18);
+    tell(&s, drag(11, 2, 256, 1, 2), 18, 18);
+    tell(&s, end(12, 2, 1, 0), 18, 0);
+    tell(&s, steps(13, 1, 1), 18, 0);
+    acked(&s, 1, 5);
     acked(&s, 2, 2);
     acked(&s, 3, 1);
     acked(&s, 0, 0);
     /* lock-while-pressed: afterwards nothing is hovered or pressed. */
-    tell(&s, press(13, other, 5), 28, 28);
-    tell(&s, left(14, 8, 5), 0, 28);
-    tell(&s, end(15, 5, 3, 8), 0, 0);
+    tell(&s, press(14, place, 5), 18, 18);
+    tell(&s, left(15, 8, 6), 0, 18);
+    tell(&s, end(16, 5, 3, 8), 0, 0);
     /* secondary-release and a dismissal take new ids. */
-    a = action(16, 4);
+    a = action(17, 4);
     assert(!sf_r20_pointer_action(&s, &a.value.action));
-    a = action(17, 2);
+    a = action(18, 2);
     assert(!sf_r20_pointer_action(&s, &a.value.action));
-    acked(&s, 1, 5);
+    acked(&s, 1, 6);
     acked(&s, 0, 0);
 }
 
@@ -629,6 +633,32 @@ static void refuses(void)
     a = action(6, 1);
     a.value.action.grant_connection_epoch = 9;
     assert(sf_r20_pointer_action(&s, &a.value.action) == -1);
+
+    /* Hover has to be current: on the record's target, or on none. */
+    v = limits(1, 1, 1);
+    sf_r20_pointer_start(&s, &v);
+    tell(&s, over(1, other, 1), 28, 0);
+    refuse(&s, press(2, place, 1));
+    refuse(&s, steps(2, 1, 1));
+    a = action(2, 1);
+    assert(sf_r20_pointer_action(&s, &a.value.action) == -1);
+    a = action(2, 4);
+    assert(sf_r20_pointer_action(&s, &a.value.action) == -1);
+    a = action(2, 2); /* a dismissal needs none */
+    assert(!sf_r20_pointer_action(&s, &a.value.action));
+    /* A repaint changes the rest of the place, not the target. */
+    stale = press(3, other, 1);
+    stale.value.press.place.candidate_generation++;
+    stale.value.press.place.presentation_epoch++;
+    tell(&s, stale, 28, 28);
+    /* During a press, hover and steps are about its target only. */
+    refuse(&s, over(4, place, 2));
+    tell(&s, left(4, 1, 2), 0, 28);
+    refuse(&s, over(5, place, 3));
+    refuse(&s, steps(5, 1, 1));
+    stale = steps(5, 1, 1);
+    stale.value.steps.place = other;
+    tell(&s, stale, 0, 28);
 
     /* Each permission by itself. */
     v = limits(1, 0, 0);

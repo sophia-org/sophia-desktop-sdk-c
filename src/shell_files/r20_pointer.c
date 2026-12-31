@@ -365,6 +365,21 @@ void sf_r20_pointer_start(struct sf_r20_pointer_state *s, const struct sf_r20_li
 /* A sequence counts from 1 in the order sent, so none is missing. */
 static int next(uint64_t received, uint64_t sequence) { return sequence - 1 == received; }
 
+/* A repaint may change the other fields of a place. */
+static int same_target(const struct sf_r20_place *a, const struct sf_r20_place *b)
+{
+    return a->output_id == b->output_id && a->output_generation == b->output_generation &&
+           a->allocation_id == b->allocation_id &&
+           a->allocation_generation == b->allocation_generation && a->target_id == b->target_id &&
+           a->target_generation == b->target_generation;
+}
+
+/* Before a record about a target, hover names it or nothing. */
+static int current(const struct sf_r20_pointer_state *s, const struct sf_r20_place *p)
+{
+    return !s->hovering || same_target(&s->hover, p);
+}
+
 int sf_r20_pointer_event(struct sf_r20_pointer_state *s, const struct sf_r20_pointer *r)
 {
     if (!s || !r)
@@ -376,12 +391,17 @@ int sf_r20_pointer_event(struct sf_r20_pointer_state *s, const struct sf_r20_poi
     case SF_R20_POINTER_HOVER:
         if (!s->hover_granted || !next(s->received[0], r->value.hover.sequence))
             return -1;
+        /* A press keeps hover on its own target. */
+        if (s->pressed && r->value.hover.state == 1 &&
+            !same_target(&s->press, &r->value.hover.place))
+            return -1;
         s->received[0]++;
         s->hovering = r->value.hover.state == 1;
         s->hover = r->value.hover.place;
         break;
     case SF_R20_POINTER_PRESS:
-        if (!s->press_granted || s->pressed || r->value.press.press_id <= s->last_press)
+        if (!s->press_granted || s->pressed || r->value.press.press_id <= s->last_press ||
+            !current(s, &r->value.press.place))
             return -1;
         s->pressed = 1;
         s->drag = 0;
@@ -390,7 +410,8 @@ int sf_r20_pointer_event(struct sf_r20_pointer_state *s, const struct sf_r20_poi
         break;
     case SF_R20_POINTER_PRESS_END:
         /* The final value comes before the end. */
-        if (!s->pressed || r->value.press_end.press_id != s->last_press || s->drag == 1)
+        if (!s->pressed || r->value.press_end.press_id != s->last_press || s->drag == 1 ||
+            (r->value.press_end.outcome == 1 && !current(s, &s->press)))
             return -1;
         s->pressed = 0;
         memset(&s->press, 0, sizeof(s->press));
@@ -404,7 +425,9 @@ int sf_r20_pointer_event(struct sf_r20_pointer_state *s, const struct sf_r20_poi
         s->drag = r->value.drag.final ? 2 : 1;
         break;
     case SF_R20_POINTER_STEPS:
-        if (!s->press_granted || !next(s->received[2], r->value.steps.sequence))
+        if (!s->press_granted || !next(s->received[2], r->value.steps.sequence) ||
+            !current(s, &r->value.steps.place) ||
+            (s->pressed && !same_target(&s->press, &r->value.steps.place)))
             return -1;
         s->received[2]++;
         break;
@@ -466,6 +489,16 @@ int sf_r20_pointer_action(struct sf_r20_pointer_state *s, const struct sophia_sf
     if (a->kind < 1 || a->kind > SF_R20_ACTION_SECONDARY || a->event_id <= s->last_event ||
         (a->kind == SF_R20_ACTION_SECONDARY && !s->press_granted) || s->held_count == s->max_held)
         return -1;
+    /* A dismissal is not about the pointer. */
+    if (a->kind != 2) {
+        const struct sf_r20_place place = {a->output_id, a->output_generation,
+                                           a->candidate_generation, a->presentation_epoch,
+                                           a->interaction_generation, a->allocation_id,
+                                           a->allocation_generation, a->target_id,
+                                           a->target_generation, a->action_id};
+        if (!current(s, &place))
+            return -1;
+    }
     s->held[s->held_count++] = *a;
     s->last_event = a->event_id;
     return 0;
