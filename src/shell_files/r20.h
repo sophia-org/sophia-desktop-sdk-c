@@ -1,9 +1,10 @@
 #ifndef SOPHIA_SHELL_FILES_R20_H
 #define SOPHIA_SHELL_FILES_R20_H
-/* Draft shell revision 20: selection, Limits and the pointer records of
- * TARGET_POINTER (spec/sophia-shell-r20.md).
+/* Draft shell revision 20: selection, Limits, the FrameCommit scene and the
+ * pointer records of TARGET_POINTER (spec/sophia-shell-r20.md).
  * Private: this header is not installed, and no client offers the revision. */
 #include "../sophia_shell_files.h"
+#include "../sophia_shell_frames.h"
 
 #define SF_R20_REVISION 20u
 #define SF_R20_BASE UINT64_C(0x30040781)
@@ -49,6 +50,23 @@ int sf_r20_target_encode(uint8_t row[SF_R20_TARGET_BYTES], const struct sf_r20_l
                          const struct sophia_sf_content_target *target, uint32_t flags);
 int sf_r20_target_decode(const uint8_t row[SF_R20_TARGET_BYTES], const struct sf_r20_limits *limits,
                          struct sophia_sf_content_target *target, uint32_t *flags);
+
+#define SF_R20_MAX_TARGETS 128u
+#define SF_R20_OVER_LIMITS (-2)
+struct sf_r20_target {
+    struct sophia_sf_content_target target;
+    uint32_t flags;
+};
+/* A FrameCommit of the bar and its popout. The revision 19 panel codec handles
+ * everything but the targets, so the record itself holds none. An overlay is
+ * not supported. SF_R20_OVER_LIMITS is a count above max_candidate_targets. */
+int sf_r20_commit_encode(void *dst, size_t capacity, const struct sf_r20_limits *limits,
+                         const struct sophia_sft_record *commit,
+                         const struct sf_r20_target *targets, size_t count, size_t *written);
+/* `targets` has room for SF_R20_MAX_TARGETS and is written only on success. */
+int sf_r20_commit_decode(const void *src, size_t bytes, const struct sf_r20_limits *limits,
+                         struct sophia_sft_record *commit, struct sf_r20_target *targets,
+                         size_t *count);
 
 enum {
     SF_R20_POINTER_HOVER = 60,
@@ -112,6 +130,8 @@ int sf_r20_action_encode(void *dst, size_t capacity, const struct sf_r20_limits 
 int sf_r20_action_decode(const void *src, size_t bytes, const struct sf_r20_limits *limits,
                          struct sophia_sf_record *out);
 
+#define SF_R20_MAX_ACTIONS 16u
+#define SF_R20_ANSWERED 1
 /* What the client was told, for one connection. */
 struct sf_r20_pointer_state {
     uint64_t connection_epoch, content_epoch;
@@ -122,6 +142,9 @@ struct sf_r20_pointer_state {
     int hovering, pressed;
     int drag; /* of the held press: 1 a value came, 2 the final one did */
     struct sf_r20_place hover, press;
+    /* Actions of kind 1, 2 and 4 that are neither answered nor cancelled. */
+    struct sophia_sf_action held[SF_R20_MAX_ACTIONS];
+    uint32_t held_count, max_held;
 };
 void sf_r20_pointer_start(struct sf_r20_pointer_state *state, const struct sf_r20_limits *limits);
 /* Every pointer event and every Action goes through these, in journal order.
@@ -130,6 +153,15 @@ void sf_r20_pointer_start(struct sf_r20_pointer_state *state, const struct sf_r2
 int sf_r20_pointer_event(struct sf_r20_pointer_state *state, const struct sf_r20_pointer *event);
 int sf_r20_pointer_action(struct sf_r20_pointer_state *state,
                           const struct sophia_sf_action *action);
+/* An Action is held until it is answered or cancelled. Kind 3, a cancel, names
+ * a held one in every field but the transaction and the reason, and gets no
+ * ack. It returns SF_R20_ANSWERED when it crossed with the answer, and there is
+ * nothing to do.
+ *
+ * Call this before sending an ActionAck: 1 and the action to acknowledge, or 0
+ * when it is not held and no ack may be sent. */
+int sf_r20_pointer_answer(struct sf_r20_pointer_state *state, uint64_t event_id,
+                          struct sophia_sf_action *action);
 /* 1 and a PointerAck for every record of one kind so far, or 0 when none is
  * owed. It counts as sent: keep it until it is. Call until 0. */
 int sf_r20_pointer_ack(struct sf_r20_pointer_state *state, uint64_t transaction,

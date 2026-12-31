@@ -358,6 +358,8 @@ void sf_r20_pointer_start(struct sf_r20_pointer_state *s, const struct sf_r20_li
     s->press_granted = v->press_granted;
     s->drag_granted = v->drag_granted;
     s->drag_axis_steps = v->drag_axis_steps;
+    s->max_held = v->base.max_pending_actions < SF_R20_MAX_ACTIONS ? v->base.max_pending_actions
+                                                                   : SF_R20_MAX_ACTIONS;
 }
 
 /* A sequence counts from 1 in the order sent, so none is missing. */
@@ -413,20 +415,74 @@ int sf_r20_pointer_event(struct sf_r20_pointer_state *s, const struct sf_r20_poi
     return 0;
 }
 
+/* The transaction, kind and reason of a cancel are its own. */
+static int same_action(const struct sophia_sf_action *a, const struct sophia_sf_action *b)
+{
+    return a->output_id == b->output_id && a->output_generation == b->output_generation &&
+           a->candidate_generation == b->candidate_generation &&
+           a->presentation_epoch == b->presentation_epoch &&
+           a->interaction_generation == b->interaction_generation &&
+           a->allocation_id == b->allocation_id &&
+           a->allocation_generation == b->allocation_generation && a->target_id == b->target_id &&
+           a->target_generation == b->target_generation && a->action_id == b->action_id;
+}
+
+/* The place of a held action, or held_count. */
+static uint32_t held(const struct sf_r20_pointer_state *s, uint64_t event_id)
+{
+    uint32_t i = 0;
+    while (i < s->held_count && s->held[i].event_id != event_id)
+        i++;
+    return i;
+}
+
+static void let_go(struct sf_r20_pointer_state *s, uint32_t i)
+{
+    s->held[i] = s->held[--s->held_count];
+    memset(&s->held[s->held_count], 0, sizeof(*s->held));
+}
+
 int sf_r20_pointer_action(struct sf_r20_pointer_state *s, const struct sophia_sf_action *a)
 {
+    uint32_t i;
     if (!s || !a)
         return -4;
     if (a->grant_connection_epoch != s->connection_epoch ||
         a->grant_content_epoch != s->content_epoch)
         return -1;
-    /* A cancel repeats the event_id of the action that it cancels. */
-    if (a->kind == 3)
-        return a->event_id && a->event_id <= s->last_event ? 0 : -1;
-    if (a->event_id <= s->last_event || (a->kind == SF_R20_ACTION_SECONDARY && !s->press_granted))
+    /* A cancel repeats the event_id of its action and leaves last_event alone. */
+    if (a->kind == 3) {
+        if (!a->event_id || a->event_id > s->last_event)
+            return -1;
+        i = held(s, a->event_id);
+        if (i == s->held_count)
+            return SF_R20_ANSWERED;
+        if (!same_action(a, &s->held[i]))
+            return -1;
+        let_go(s, i);
+        return 0;
+    }
+    /* Session keeps a place for each action until it is answered or cancelled. */
+    if (a->kind < 1 || a->kind > SF_R20_ACTION_SECONDARY || a->event_id <= s->last_event ||
+        (a->kind == SF_R20_ACTION_SECONDARY && !s->press_granted) || s->held_count == s->max_held)
         return -1;
+    s->held[s->held_count++] = *a;
     s->last_event = a->event_id;
     return 0;
+}
+
+int sf_r20_pointer_answer(struct sf_r20_pointer_state *s, uint64_t event_id,
+                          struct sophia_sf_action *action)
+{
+    uint32_t i;
+    if (!s || !action)
+        return -4;
+    i = held(s, event_id);
+    if (i == s->held_count)
+        return 0;
+    *action = s->held[i];
+    let_go(s, i);
+    return 1;
 }
 
 int sf_r20_pointer_ack(struct sf_r20_pointer_state *s, uint64_t transaction, uint64_t submission,

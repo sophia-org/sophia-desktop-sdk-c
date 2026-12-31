@@ -4,6 +4,7 @@
 #include "../shell_files/internal.h"
 #include "../shell_files/r20.h"
 #include <assert.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -108,6 +109,7 @@ static struct sf_r20_limits limits(int hover, int press, int drag)
     v.drag_granted = (uint16_t)drag;
     v.drag_axis_steps = drag ? 256 : 0;
     v.drag_max_rate_millihz = drag ? 60000 : 0;
+    v.base.max_pending_actions = 3;
     return v;
 }
 
@@ -262,6 +264,27 @@ static void values(void)
         c[H + i] = 1;
         assert(sf_r20_pointer_decode(c, n, &out) == -1);
     }
+}
+
+/* Released has reason 0. Cancelled has 2 to 8: reason 1 is for hover only. */
+static void press_end_reasons(void)
+{
+    struct sf_r20_pointer good = end(21, 1, 3, 6), out;
+    uint8_t b[SIZE], c[SIZE];
+    size_t n;
+    uint16_t outcome, reason;
+    assert(!sf_r20_pointer_encode(b, SIZE, &good, &n));
+    for (outcome = 0; outcome <= 4; outcome++)
+        for (reason = 0; reason <= 9; reason++) {
+            int valid = outcome == 3 ? reason >= 2 && reason <= 8
+                                     : (outcome == 1 || outcome == 2) && !reason;
+            struct sf_r20_pointer r = end(21, 1, outcome, reason);
+            size_t m;
+            assert(sf_r20_pointer_encode(c, SIZE, &r, &m) == (valid ? 0 : -1));
+            sf_put(b + H + 40, outcome, 2);
+            sf_put(b + H + 42, reason, 2);
+            assert(sf_r20_pointer_decode(b, n, &out) == (valid ? 0 : -1));
+        }
 }
 
 static const struct sophia_sf_content_target target = {.surface_index = 0,
@@ -494,6 +517,74 @@ static void follows(void)
     acked(&s, 0, 0);
 }
 
+/* A cancel has the event_id and identity of its action. It takes no new id,
+ * gets no ack and leaves the order of ids alone. */
+static void cancels(void)
+{
+    const struct sf_r20_limits v = limits(1, 1, 0);
+    static const size_t identity[] = {offsetof(struct sophia_sf_action, output_id),
+                                      offsetof(struct sophia_sf_action, output_generation),
+                                      offsetof(struct sophia_sf_action, candidate_generation),
+                                      offsetof(struct sophia_sf_action, presentation_epoch),
+                                      offsetof(struct sophia_sf_action, interaction_generation),
+                                      offsetof(struct sophia_sf_action, allocation_id),
+                                      offsetof(struct sophia_sf_action, allocation_generation),
+                                      offsetof(struct sophia_sf_action, target_id),
+                                      offsetof(struct sophia_sf_action, target_generation),
+                                      offsetof(struct sophia_sf_action, action_id),
+                                      offsetof(struct sophia_sf_action, grant_connection_epoch),
+                                      offsetof(struct sophia_sf_action, grant_content_epoch)};
+    static const uint16_t kinds[] = {1, 2, 4};
+    struct sf_r20_pointer_state s, before;
+    struct sophia_sf_action out;
+    struct sophia_sf_record a;
+    size_t i;
+    sf_r20_pointer_start(&s, &v);
+    for (i = 0; i < 3; i++) {
+        a = action(i + 1, kinds[i]);
+        assert(!sf_r20_pointer_action(&s, &a.value.action));
+    }
+    /* Three are held, which is every place. */
+    before = s;
+    a = action(4, 1);
+    assert(sf_r20_pointer_action(&s, &a.value.action) == -1);
+    for (i = 0; i < sizeof(identity) / sizeof(*identity); i++) {
+        a = action(1, 3);
+        ((uint8_t *)&a.value.action)[identity[i]] ^= 64;
+        assert(sf_r20_pointer_action(&s, &a.value.action) == -1);
+    }
+    a = action(4, 3); /* never issued */
+    assert(sf_r20_pointer_action(&s, &a.value.action) == -1);
+    a = action(0, 3);
+    assert(sf_r20_pointer_action(&s, &a.value.action) == -1);
+    a = action(2, 3); /* the dismissal has no target */
+    assert(sf_r20_pointer_action(&s, &a.value.action) == -1);
+    assert(!memcmp(&s, &before, sizeof(s)));
+    /* Its transaction and reason are its own. */
+    a = action(1, 3);
+    a.value.action.transaction = 99;
+    a.value.action.reason = 8;
+    assert(!sf_r20_pointer_action(&s, &a.value.action));
+    assert(s.last_event == 3 && !sf_r20_pointer_answer(&s, 1, &out));
+    acked(&s, 0, 0);
+    a = action(2, 2);
+    a.value.action.kind = 3;
+    assert(!sf_r20_pointer_action(&s, &a.value.action));
+    /* An answer that crosses with the cancel, and a second answer. */
+    assert(sf_r20_pointer_answer(&s, 3, &out) == 1 && out.kind == 4 && out.event_id == 3);
+    assert(!sf_r20_pointer_answer(&s, 3, &out));
+    a = action(3, 3);
+    assert(sf_r20_pointer_action(&s, &a.value.action) == SF_R20_ANSWERED);
+    /* The order goes on from the last id that was issued. */
+    a = action(3, 1);
+    assert(sf_r20_pointer_action(&s, &a.value.action) == -1);
+    tell(&s, over(4, place, 1), 18, 0);
+    a = action(5, 1);
+    assert(!sf_r20_pointer_action(&s, &a.value.action) && s.held_count == 1);
+    a = action(6, 5);
+    assert(sf_r20_pointer_action(&s, &a.value.action) == -1);
+}
+
 static void refuse(struct sf_r20_pointer_state *s, struct sf_r20_pointer r)
 {
     const struct sf_r20_pointer_state before = *s;
@@ -557,10 +648,12 @@ int main(void)
 {
     layout();
     values();
+    press_end_reasons();
     flags_table();
     target_rows();
     secondary();
     follows();
+    cancels();
     refuses();
     puts("shell revision 20 pointer: 6 records, 72 flag sets, client state: ok");
     return 0;
