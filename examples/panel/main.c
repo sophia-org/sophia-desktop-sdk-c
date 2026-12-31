@@ -48,7 +48,8 @@ static struct sophia_sf_outputs outputs;
 static struct picture pictures[2][2]; /* The bar's, then the popout's. */
 static allocation sites[2];
 static struct sophia_sf_allocation_request asked;
-/* While locked, Session cancels every frame. Try again now and then. */
+/* Session cancels frames while locked and copies when memory is short. Try
+ * again now and then, not at once. */
 static uint64_t retry_at;
 static uint64_t asked_until, next_transaction = 2, next_picture = 1;
 static uint64_t generation = 1, shown_generation, shown_epoch;
@@ -359,8 +360,15 @@ static int event(const struct sophia_sf_record *e) {
     p = named(v->resource_id, v->resource_generation);
     if (!p || p->use != LENT)
       return fail("a status for an unknown picture");
-    /* A cancelled copy spends its number, but the picture is not kept. */
-    p->use = v->status == 2 ? READY : FREE;
+    if (v->status == 2) {
+      p->use = READY;
+      return 0;
+    }
+    /* The number is spent, but the picture was not kept. Draw it again. */
+    p->use = FREE;
+    bar_dirty |= p < pictures[1];
+    retry_at = now_ms() + RETRY_MS;
+    fprintf(stderr, "picture cancelled reason %u\n", v->reason);
     return 0;
   }
   case SOPHIA_SF_RESOURCE_RELEASED:
@@ -379,6 +387,7 @@ static int event(const struct sophia_sf_record *e) {
       return fail("Session refused the frame stream");
     /* The frame crossed the stream's expiry. Its pictures are still ours. */
     fprintf(stderr, "frame refused reason %u\n", e->value.frame.refused.reason);
+    retry_at = now_ms() + RETRY_MS;
     frame[0] = frame[1] = NULL;
     return 0;
   default:
@@ -519,13 +528,15 @@ static int commit(struct picture *bar, struct picture *popout) {
   return 0;
 }
 
-/* Paint one whole surface and lend it. 1 when no picture is free yet. */
+/* Paint one whole surface and lend it. 1 when it must wait. */
 static int draw(int popout) {
   const allocation *a = &sites[popout];
   const size_t bytes = (size_t)a->pixel_width * a->pixel_height * 4;
   struct picture *p = find(popout, FREE);
   uint8_t *pixels;
   int i;
+  if (now_ms() < retry_at)
+    return 1;
   for (i = 0; !p && i < 2; i++)
     if (!pictures[popout][i].id) {
       p = &pictures[popout][i];
