@@ -240,10 +240,16 @@ static void resume(int bar_click, uint64_t now) {
   }
 }
 /* How long to sleep without missing the end of a pause. The session gives its
- * own limit, or a negative number. */
-static int sleep_ms(int session_wait, uint64_t now) {
+ * own limit, or a negative number. `checked` is a time before the panel last
+ * looked for something to do. A pause that ended since then may not have been
+ * noticed. */
+static int sleep_ms(int session_wait, uint64_t checked, uint64_t now) {
   int wait = session_wait < 0 || session_wait > RETRY_MS ? RETRY_MS : session_wait;
-  return now < retry_at && retry_at - now < (uint64_t)wait ? (int)(retry_at - now) : wait;
+  if (checked >= retry_at)
+    return wait;
+  if (now >= retry_at)
+    return 0;
+  return retry_at - now < (uint64_t)wait ? (int)(retry_at - now) : wait;
 }
 
 static struct picture *find(int popout, enum use use) {
@@ -363,8 +369,10 @@ static int frame_outcome(const struct sophia_sft_outcome *o) {
     if (o->candidate.kind == REJECTED && o->candidate.reason == 11 && frame[0]->use == SHOWN &&
         !frame[1])
       cleanup_cancelled(now_ms());
-    else
+    else {
+      hurried = 0;
       turned_down(now_ms());
+    }
     frame[0] = frame[1] = NULL;
     return 0;
   }
@@ -429,6 +437,7 @@ static int event(const struct sophia_sf_record *e) {
       return fail("Session refused the frame stream");
     /* The frame crossed the stream's expiry. Its pictures are still ours. */
     fprintf(stderr, "frame refused reason %u\n", e->value.frame.refused.reason);
+    hurried = 0;
     turned_down(now_ms());
     frame[0] = frame[1] = NULL;
     return 0;
@@ -674,15 +683,18 @@ static int run(uint32_t root, void *source) {
   if (!storage || !config.object_storage ||
       sophia_ss_open_attached(&session, &role, root, &config, storage, bytes))
     return fail("the shell session did not start");
+  uint64_t checked = 0;
   while (!stopping) {
     struct pollfd fd = {sophia_ss_poll_fd(&session), sophia_ss_poll_events(&session), 0};
     const struct sophia_sf_record *e;
     const uint64_t now = now_ms();
+    const int wait = sleep_ms(sophia_ss_timeout(&session, now), checked, now);
     int status = 0;
-    if (poll(&fd, 1, sleep_ms(sophia_ss_timeout(&session, now), now)) < 0 && errno != EINTR)
+    if (poll(&fd, 1, wait) < 0 && errno != EINTR)
       return fail("poll");
     if (stopping)
       break;
+    checked = now_ms();
     if (sophia_ss_dispatch(&session, fd.revents, 1 << 20, now_ms()))
       return fail("the connection ended");
     if (sophia_ss_state(&session) != SOPHIA_SS_READY)

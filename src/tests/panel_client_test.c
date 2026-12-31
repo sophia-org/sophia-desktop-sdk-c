@@ -170,11 +170,19 @@ static void cleanup_pause(void) {
   frame[0] = &pictures[0][0];
   assert(!frame_outcome(&o) && pause_kind == OWN && retry_at > now_ms());
 
+  /* An attempt that ended in any other way does not make the next wait full. */
+  hurried = 1;
+  frame[0] = &pictures[0][0];
+  assert(!frame_outcome(&o) && !hurried);
+
   reset(0, FREE);
-  assert(sleep_ms(-1, 1000) == 1000 && sleep_ms(20, 1000) == 20);
+  assert(sleep_ms(-1, 1000, 1000) == 1000 && sleep_ms(20, 1000, 1000) == 20);
   cleanup_cancelled(1000);
   /* The panel wakes when the pause ends, whatever woke it before. */
-  assert(sleep_ms(-1, 1999) == 1 && sleep_ms(-1, 2000) == 1000);
+  assert(sleep_ms(-1, 1999, 1999) == 1);
+  /* It ended after the panel last looked, so the panel looks again at once. */
+  assert(!sleep_ms(-1, 1999, 2000) && !sleep_ms(-1, 1999, 2001));
+  assert(sleep_ms(-1, 2000, 2000) == 1000);
   /* No allocation answer, popout click or cancelled picture moves the end. */
   resume(0, 1000);
   turned_down(1500);
