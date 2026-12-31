@@ -140,7 +140,7 @@ struct sf_r20_pointer_state {
     uint64_t last_event, last_press;
     uint64_t received[3], acknowledged[3]; /* hover, drag, steps */
     int hovering, pressed;
-    int drag; /* of the held press: 1 a value came, 2 the final one did */
+    int drag; /* of the held press: 1 a value came, 2 the final one did, 3 steps came */
     struct sf_r20_place hover, press;
     /* Actions of kind 1, 2 and 4 that are neither answered nor cancelled. */
     struct sophia_sf_action held[SF_R20_MAX_ACTIONS];

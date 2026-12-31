@@ -15,7 +15,7 @@ static int flags_allowed(const struct sf_r20_limits *v, uint32_t flags)
     return !(flags & ~(uint32_t)(SF_R20_HOVER | SF_R20_PRESS | STEPS | DRAG)) &&
            (!(flags & SF_R20_HOVER) || v->hover_granted) &&
            (!(flags & (SF_R20_PRESS | STEPS)) || v->press_granted) &&
-           (!(flags & DRAG) || (v->drag_granted && flags & SF_R20_PRESS && !(flags & STEPS)));
+           (!(flags & DRAG) || (v->drag_granted && flags & SF_R20_PRESS));
 }
 
 static int target_ok(const struct sophia_sf_content_target *t)
@@ -418,7 +418,7 @@ int sf_r20_pointer_event(struct sf_r20_pointer_state *s, const struct sf_r20_poi
         break;
     case SF_R20_POINTER_DRAG:
         if (!s->drag_granted || !s->pressed || r->value.drag.press_id != s->last_press ||
-            s->drag == 2 || r->value.drag.x > s->drag_axis_steps ||
+            s->drag > 1 || r->value.drag.x > s->drag_axis_steps ||
             r->value.drag.y > s->drag_axis_steps || !next(s->received[1], r->value.drag.sequence))
             return -1;
         s->received[1]++;
@@ -427,8 +427,12 @@ int sf_r20_pointer_event(struct sf_r20_pointer_state *s, const struct sf_r20_poi
     case SF_R20_POINTER_STEPS:
         if (!s->press_granted || !next(s->received[2], r->value.steps.sequence) ||
             !current(s, &r->value.steps.place) ||
-            (s->pressed && !same_target(&s->press, &r->value.steps.place)))
+            (s->pressed && (!same_target(&s->press, &r->value.steps.place) || s->drag == 1 ||
+                            s->drag == 2)))
             return -1;
+        /* A press that drags has no steps. */
+        if (s->pressed)
+            s->drag = 3;
         s->received[2]++;
         break;
     default:

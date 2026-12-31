@@ -3,6 +3,7 @@
  * keeps. */
 #include "../shell_files/internal.h"
 #include "../shell_files/r20.h"
+#include "shell_files_vectors.h"
 #include <assert.h>
 #include <stddef.h>
 #include <stdio.h>
@@ -370,7 +371,7 @@ static void flags_table(void)
         }
     }
     fclose(f);
-    assert(sets == 94 && refused == 9);
+    assert(sets == 102 && refused == 11);
 }
 
 static void target_rows(void)
@@ -589,12 +590,82 @@ static void cancels(void)
     assert(sf_r20_pointer_action(&s, &a.value.action) == -1);
 }
 
+/* g-without-bit. The Limits object of a connection that did not select
+ * TARGET_POINTER grants nothing, so its rows keep the reserved zero. */
+static void without_the_bit(void)
+{
+    const uint32_t flags = SF_R20_PRESS | SF_R20_DRAG_X | SF_R20_STEPS_VERTICAL;
+    struct sf_r20_limits v = limits(0, 0, 0);
+    struct sophia_sf_content_target out;
+    struct sophia_sf_record old;
+    uint8_t object[512], row[SF_R20_TARGET_BYTES];
+    uint32_t got;
+    size_t n;
+    assert(!sophia_sf_decode(vector_Limits, sizeof(vector_Limits), &old));
+    v.header = old.header;
+    v.base = old.value.limits;
+    assert(!sf_r20_limits_encode(object, sizeof(object), 0, &v, &n));
+    assert(!sf_r20_limits_decode(object, n, 0, &v));
+    assert(sf_r20_target_encode(row, &v, &target, flags) == -1);
+    assert(!sf_r20_target_encode(row, &v, &target, 0));
+    assert(!sf_r20_target_decode(row, &v, &out, &got) && !got);
+    sf_put(row + 44, flags, 4);
+    assert(sf_r20_target_decode(row, &v, &out, &got) == -1);
+}
+
+/* One row may take the wheel and a drag. Both need PRESS and its permission,
+ * and the drag needs its own. */
+static void wheel_and_drag_flags(void)
+{
+    uint8_t row[SF_R20_TARGET_BYTES];
+    unsigned step, slide, grants;
+    for (step = 1; step < 4; step++)
+        for (slide = 1; slide < 4; slide++)
+            for (grants = 0; grants < 4; grants++) {
+                const struct sf_r20_limits v = limits(0, grants & 1, grants >> 1);
+                const uint32_t flags = step * SF_R20_STEPS_VERTICAL | slide * SF_R20_DRAG_X;
+                assert(sf_r20_target_encode(row, &v, &target, flags | SF_R20_PRESS) ==
+                       (grants == 3 ? 0 : -1));
+                assert(sf_r20_target_encode(row, &v, &target, flags) == -1);
+            }
+}
+
 static void refuse(struct sf_r20_pointer_state *s, struct sf_r20_pointer r)
 {
     const struct sf_r20_pointer_state before = *s;
     assert(sf_r20_pointer_event(s, &r) == -1);
     /* Refusing changes nothing. */
     assert(!memcmp(s, &before, sizeof(before)));
+}
+
+/* A press that drags has no steps. A step sent before it is still owed. */
+static void wheel_and_drag(void)
+{
+    const struct sf_r20_limits v = limits(0, 1, 1);
+    struct sf_r20_pointer_state s;
+    sf_r20_pointer_start(&s, &v);
+    tell(&s, steps(1, 1, 1), 0, 0);
+    tell(&s, press(2, place, 1), 0, 18);
+    tell(&s, drag(3, 1, 8, 0, 1), 0, 18);
+    refuse(&s, steps(4, 1, 2));
+    acked(&s, 2, 1);
+    acked(&s, 3, 1); /* the ack crosses the drag */
+    tell(&s, drag(4, 1, 9, 1, 2), 0, 18);
+    refuse(&s, steps(5, 1, 2));
+    tell(&s, end(5, 1, 1, 0), 0, 0);
+    tell(&s, steps(6, -1, 2), 0, 0);
+    acked(&s, 2, 2);
+    acked(&s, 3, 2);
+    acked(&s, 0, 0);
+    /* A press with steps is not a drag, and the next one may be. */
+    tell(&s, press(7, place, 2), 0, 18);
+    tell(&s, steps(8, 1, 3), 0, 18);
+    tell(&s, steps(9, 1, 4), 0, 18);
+    refuse(&s, drag(10, 2, 8, 0, 3));
+    tell(&s, end(10, 2, 1, 0), 0, 0);
+    tell(&s, press(11, place, 3), 0, 18);
+    tell(&s, drag(12, 3, 8, 1, 3), 0, 18);
+    tell(&s, end(13, 3, 1, 0), 0, 0);
 }
 
 static void refuses(void)
@@ -680,11 +751,14 @@ int main(void)
     values();
     press_end_reasons();
     flags_table();
+    without_the_bit();
+    wheel_and_drag_flags();
     target_rows();
     secondary();
     follows();
     cancels();
+    wheel_and_drag();
     refuses();
-    puts("shell revision 20 pointer: 6 records, 94 flag sets, client state: ok");
+    puts("shell revision 20 pointer: 6 records, 102 flag sets, client state: ok");
     return 0;
 }
