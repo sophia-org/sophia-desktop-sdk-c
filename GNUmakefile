@@ -25,6 +25,7 @@ endif
 objects = $(patsubst %.c,$(BUILD)/%.o,$(1))
 LIBRARIES = $(BUILD)/libsophia-9p.a $(BUILD)/libsophia-desktop.a
 PACKAGES = sophia-9p sophia-desktop
+PUBLIC_HEADERS = $(filter-out src/sophia_shared_memory.h,$(wildcard src/*.h))
 
 .PHONY: all check check-files check-spec check-generator install clean
 all: $(LIBRARIES) $(addprefix $(BUILD)/,$(addsuffix .pc,$(PACKAGES)))
@@ -179,7 +180,7 @@ check-spec:
 check-generator:
 	python3 -B tools/generate_wm_rows.py --check
 	cd tools && python3 -B test_generate_wm_rows.py
-check: check-spec check-files
+check: check-spec check-files check-panel-pair
 
 $(BUILD)/local_peer: src/tests/local_peer.c $(BUILD)/libsophia-9p.a
 	$(CC) $(CPPFLAGS) $(CFLAGS) -UNDEBUG $^ -o $@
@@ -187,7 +188,7 @@ $(BUILD)/local_peer: src/tests/local_peer.c $(BUILD)/libsophia-9p.a
 install: all
 	install -d $(DESTDIR)$(LIBDIR) $(DESTDIR)$(LIBDIR)/pkgconfig $(DESTDIR)$(INCLUDEDIR)
 	install -m 644 $(LIBRARIES) $(DESTDIR)$(LIBDIR)/
-	install -m 644 $(filter-out src/sophia_shared_memory.h,$(wildcard src/*.h)) $(DESTDIR)$(INCLUDEDIR)/
+	install -m 644 $(PUBLIC_HEADERS) $(DESTDIR)$(INCLUDEDIR)/
 	install -m 644 $(addprefix $(BUILD)/,$(addsuffix .pc,$(PACKAGES))) $(DESTDIR)$(LIBDIR)/pkgconfig/
 clean:
 	rm -rf $(BUILD)
@@ -294,7 +295,7 @@ check-pull: pull-peer $(BUILD)/pull-test
 	$(BUILD)/pull-test
 $(BUILD)/pull-peer: src/tests/st1_peer.c
 $(BUILD)/pull-test: src/tests/pull_test.c src/tests/panel_vector.h
-$(BUILD)/pull-peer $(BUILD)/pull-test: src/st1/producer.c src/st1/frames.c src/st1/producer.h src/tests/pull_source.h src/st1/source.h $(LIBRARIES)
+$(BUILD)/pull-peer $(BUILD)/pull-test: src/st1/producer.c src/st1/frames.c src/st1/producer.h src/shell_files/transfer_records.h src/tests/pull_source.h src/st1/source.h $(LIBRARIES)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -UNDEBUG -DSOPHIA_TEST_PULL $(filter %.c,$^) -L$(BUILD) -lsophia-desktop -lsophia-9p $(LDFLAGS) $(LDLIBS) -o $@
 
 # Opt-in Linux application archive. Build all consumers with the same profile.
@@ -326,10 +327,13 @@ $(BUILD)/launcher_pull_test: src/tests/launcher_pull_test.c src/tests/shell_sess
 	$(CC) $(CPPFLAGS) $(CFLAGS) -UNDEBUG $< -L$(BUILD) -lsophia-desktop -lsophia-9p -o $@
 endif
 
-# Private Linux two-target controls. No change to installed libraries or profiles.
+# Compile against the installable headers and ordinary libraries.
 PAIR_VECTOR ?= spec/golden/sophia-shell-pull-popout-v1.tsv
 .PHONY: check-panel-pair
 check-panel-pair: $(BUILD)/panel-pair-test
 	$< $(PAIR_VECTOR)
-$(BUILD)/panel-pair-test: src/tests/panel_pair_test.c src/st1/producer.c src/st1/panel_frame.c src/shell_files/frame.c src/st1/panel.h src/st1/producer.h $(LIBRARIES)
-	$(CC) $(CPPFLAGS) $(CFLAGS) -UNDEBUG -DSOPHIA_PANEL_PAIR $(filter %.c,$^) -L$(BUILD) -lsophia-desktop -lsophia-9p $(LDFLAGS) $(LDLIBS) -o $@
+$(BUILD)/panel-pair-test: src/tests/panel_pair_test.c src/tests/panel_vector.h $(PUBLIC_HEADERS) $(LIBRARIES)
+	headers=$$(mktemp -d "$(@D)/panel.XXXXXX") || exit 1; \
+	trap 'rm -rf "$$headers"' EXIT; \
+	install -m 644 $(PUBLIC_HEADERS) "$$headers/" && \
+	$(CC) -I"$$headers" $(filter-out -Isrc,$(CPPFLAGS)) $(CFLAGS) -UNDEBUG $< -L$(BUILD) -lsophia-desktop -lsophia-9p $(LDFLAGS) $(LDLIBS) -o $@
