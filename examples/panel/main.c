@@ -21,7 +21,8 @@
 #include <time.h>
 #include <unistd.h>
 
-enum { MSIZE = 8192, QUEUE = 65536, OBJECTS = 65536, REPLY_MS = 5000, RETRY_MS = 1000 };
+enum { MSIZE = 8192, QUEUE = 65536, OBJECTS = 65536, REPLY_MS = 5000, RETRY_MS = 1000,
+       RETRY_NS = 1000000000 };
 enum { POPOUT_WIDTH = 240, POPOUT_HEIGHT = 160 };
 /* Allocation requests and their answers. */
 enum { CREATE = 1, RELEASE = 3 };
@@ -49,7 +50,7 @@ static struct picture pictures[2][2]; /* The bar's, then the popout's. */
 static allocation sites[2];
 static struct sophia_sf_allocation_request asked;
 /* Session cancels frames while locked and copies when memory is short. Try
- * again now and then, not at once. */
+ * again now and then, not at once. In nanoseconds, so that no pause ends early. */
 static uint64_t retry_at;
 /* What may end that pause early. The draft of revision 20 sets the rule for a
  * cancelled cleanup: a frame that only takes the popout away. */
@@ -84,12 +85,13 @@ static int fail(const char *what) {
   fprintf(stderr, "sophia-panel-c: %s\n", what);
   return -1;
 }
-static uint64_t now_ms(void) {
+static uint64_t now_ns(void) {
   struct timespec t;
   if (clock_gettime(CLOCK_MONOTONIC, &t))
     exit(EXIT_FAILURE);
-  return (uint64_t)t.tv_sec * 1000 + (uint64_t)t.tv_nsec / 1000000;
+  return (uint64_t)t.tv_sec * 1000000000 + (uint64_t)t.tv_nsec;
 }
+static uint64_t now_ms(void) { return now_ns() / 1000000; }
 static long number(const char *name, long least) {
   const char *value = getenv(name);
   long n;
@@ -223,12 +225,12 @@ static void turned_down(uint64_t now) {
   if (now < retry_at && pause_kind != OWN)
     return;
   pause_kind = OWN;
-  retry_at = now + RETRY_MS;
+  retry_at = now + RETRY_NS;
 }
 static void cleanup_cancelled(uint64_t now) {
   pause_kind = hurried ? FULL : CLEANUP;
   hurried = 0;
-  retry_at = now + RETRY_MS;
+  retry_at = now + RETRY_NS;
 }
 /* A click on a live target, or an allocation answer. */
 static void resume(int bar_click, uint64_t now) {
@@ -242,14 +244,15 @@ static void resume(int bar_click, uint64_t now) {
 /* How long to sleep without missing the end of a pause. The session gives its
  * own limit, or a negative number. `checked` is a time before the panel last
  * looked for something to do. A pause that ended since then may not have been
- * noticed. */
+ * noticed. Both times are in nanoseconds. The answer is in milliseconds, rounded up. */
 static int sleep_ms(int session_wait, uint64_t checked, uint64_t now) {
   int wait = session_wait < 0 || session_wait > RETRY_MS ? RETRY_MS : session_wait;
   if (checked >= retry_at)
     return wait;
   if (now >= retry_at)
     return 0;
-  return retry_at - now < (uint64_t)wait ? (int)(retry_at - now) : wait;
+  const uint64_t left = (retry_at - now + 999999) / 1000000;
+  return left < (uint64_t)wait ? (int)left : wait;
 }
 
 static struct picture *find(int popout, enum use use) {
@@ -308,7 +311,7 @@ static int click(const struct sophia_sf_action *a) {
     fputs("dismissal asks popout closed\n", stderr);
   }
   if (accepted) {
-    resume(bar, now_ms());
+    resume(bar, now_ns());
     show(!popout && !open_popout);
     fprintf(stderr, "click %s wants popout %s\n", popout ? "popout" : "bar",
             open_popout ? "open" : "closed");
@@ -319,7 +322,7 @@ static int click(const struct sophia_sf_action *a) {
 }
 
 static int allocated(const allocation *a) {
-  resume(0, now_ms());
+  resume(0, now_ns());
   if (a->status == INVALIDATED) {
     if (!popout_granted || !same_site(&sites[1], a->allocation_id, a->allocation_generation))
       return fail("Session took back the bar");
@@ -368,10 +371,10 @@ static int frame_outcome(const struct sophia_sft_outcome *o) {
     fprintf(stderr, "frame not shown reason %u\n", o->candidate.reason);
     if (o->candidate.kind == REJECTED && o->candidate.reason == 11 && frame[0]->use == SHOWN &&
         !frame[1])
-      cleanup_cancelled(now_ms());
+      cleanup_cancelled(now_ns());
     else {
       hurried = 0;
-      turned_down(now_ms());
+      turned_down(now_ns());
     }
     frame[0] = frame[1] = NULL;
     return 0;
@@ -417,7 +420,7 @@ static int event(const struct sophia_sf_record *e) {
     /* The number is spent, but the picture was not kept. Draw it again. */
     p->use = FREE;
     bar_dirty |= p < pictures[1];
-    turned_down(now_ms());
+    turned_down(now_ns());
     fprintf(stderr, "picture cancelled reason %u\n", v->reason);
     return 0;
   }
@@ -438,7 +441,7 @@ static int event(const struct sophia_sf_record *e) {
     /* The frame crossed the stream's expiry. Its pictures are still ours. */
     fprintf(stderr, "frame refused reason %u\n", e->value.frame.refused.reason);
     hurried = 0;
-    turned_down(now_ms());
+    turned_down(now_ns());
     frame[0] = frame[1] = NULL;
     return 0;
   default:
@@ -528,7 +531,7 @@ static int commit(struct picture *bar, struct picture *popout) {
   struct sophia_sf_candidate *c = &v.candidate;
   uint64_t ticket;
   int i, status;
-  if (now_ms() < retry_at)
+  if (now_ns() < retry_at)
     return 0;
   /* Session closes a stream that idles, so open one when a frame is ready. */
   if (sophia_ss_frame_drained(&panel.stream)) {
@@ -586,7 +589,7 @@ static int draw(int popout) {
   struct picture *p = find(popout, FREE);
   uint8_t *pixels;
   int i;
-  if (now_ms() < retry_at)
+  if (now_ns() < retry_at)
     return 1;
   for (i = 0; !p && i < 2; i++)
     if (!pictures[popout][i].id) {
@@ -687,14 +690,14 @@ static int run(uint32_t root, void *source) {
   while (!stopping) {
     struct pollfd fd = {sophia_ss_poll_fd(&session), sophia_ss_poll_events(&session), 0};
     const struct sophia_sf_record *e;
-    const uint64_t now = now_ms();
-    const int wait = sleep_ms(sophia_ss_timeout(&session, now), checked, now);
+    const uint64_t now = now_ns();
+    const int wait = sleep_ms(sophia_ss_timeout(&session, now / 1000000), checked, now);
     int status = 0;
     if (poll(&fd, 1, wait) < 0 && errno != EINTR)
       return fail("poll");
     if (stopping)
       break;
-    checked = now_ms();
+    checked = now_ns();
     if (sophia_ss_dispatch(&session, fd.revents, 1 << 20, now_ms()))
       return fail("the connection ended");
     if (sophia_ss_state(&session) != SOPHIA_SS_READY)
