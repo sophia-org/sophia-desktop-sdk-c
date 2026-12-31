@@ -682,5 +682,19 @@ picture at a time. A scene lists the bar first and changes at most one
 picture. Even a cancelled loan needs a matching source return and write
 receipt before reuse. Ordinary single-surface clients keep their limits.
 
-Run `make check-panel-pair` for the private [C adapter](../src/st1/README.md).
-The caller supplies the authenticated connection, allocations and journal.
+The ordinary install includes [sophia_shell_panel.h](../src/sophia_shell_panel.h)
+in the `sophia-desktop` package. On Linux x86-64 the caller supplies the
+authenticated connection, grants, one 4 MiB exclusive source, frame stream
+and ordered journal. Use `sophia_panel_hello()` to offer this profile and
+`sophia_panel_bind` after the bar grant. Keep the panel at a stable address.
+Its buffers and handles are borrowed until disconnect.
+
+After the child grant call `sophia_panel_popout` and wait for
+`sophia_panel_ready`. On dismissal, `sophia_panel_release_popout` ends
+permission to draw the child. Commit the bar alone to retire the last shown
+child picture. Wait for ResourceReleased before reusing that resource ID.
+
+`make check` includes `make check-panel-pair`. It tests the installable
+headers and ordinary libraries with the golden records and a socket pair.
+[Ownership and test limits](../src/st1/README.md#private-bar-and-popout-control)
+describe what still needs a live Session.
