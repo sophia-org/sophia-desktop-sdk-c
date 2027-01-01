@@ -5,7 +5,7 @@
  *
  * Open an attached bar session with sf_r22_session_hello. Any other answer than
  * the exact revision 22 welcome ends it. It submits allocation requests only,
- * through sf_r22_session_request, lends pixels through pixels.h and shows nothing yet.
+ * through sf_r22_session_request, and lends pixels and shows them through pixels.h.
  * An event of a later slice ends it. Fetch object kind 9 with
  * sophia_ss_object as for Outputs, for every announcement: the facts generation
  * can repeat, the qid cannot. A file that breaks a rule ends the session. */
@@ -29,6 +29,8 @@ const struct sf_r22_client *sf_r22_session_client(const struct sophia_ss *);
  * acknowledging and releasing never wait for this. */
 int sf_r22_session_may_ask(const struct sophia_ss *, uint64_t binding_generation);
 int sf_r22_session_may_change(const struct sophia_ss *, uint64_t allocation_id);
+/* Is nothing queued, on its way, or without an acknowledged Submitted? */
+int sf_r22_session_idle(const struct sophia_ss *);
 /* Sends an AllocationRequest. `want` and the binding are those of sf_r22_requests_make.
  * BUSY means not now, and uses no id. A release may wait in the queue. Anything else goes
  * out at once or is BUSY, so acknowledge the last Submitted first. The answer is an

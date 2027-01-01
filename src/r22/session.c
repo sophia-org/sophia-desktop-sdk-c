@@ -40,6 +40,8 @@ int sf_r22_bar_limits(struct sophia_sf_client *c, size_t bytes)
     return c->event_ready ? sf_r22_bar_heard(c, &c->event) : 0;
 }
 
+static int frame(uint16_t kind) { return kind >= SOPHIA_SFT_OPENED && kind <= SOPHIA_SFT_OUTCOME; }
+
 int sf_r22_bar_heard(struct sophia_sf_client *c, const struct sophia_sf_record *r)
 {
     const size_t n = (size_t)sf_get(c->event_bytes, 4);
@@ -48,14 +50,19 @@ int sf_r22_bar_heard(struct sophia_sf_client *c, const struct sophia_sf_record *
         return begun ? sf_r22_client_announced(&c->r22.client, c->event_bytes, n) : 0;
     if (r->header.kind == SOPHIA_SF_RESOURCE_STATUS || r->header.kind == SOPHIA_SF_RESOURCE_RELEASED)
         return sf_r22_pixels_event(c->r22.pixels, c->event_bytes, n, r->header.sequence);
+    if (frame(r->header.kind))
+        return sf_r22_pixels_frame(c->r22.pixels, r);
     if (r->header.kind != SOPHIA_SF_ALLOCATION_RESULT)
         return 0;
     /* Nothing can be asked for before Limits. */
     if (!begun ||
         sf_r22_requests_result(&c->r22.requests, &c->r22.client, c->event_bytes, n))
         return -1;
-    if (r->value.allocation_result.status == 1)
+    if (r->value.allocation_result.status == 1) {
         c->r22.discovery_due = 1;
+        if (c->r22.pixels)
+            sf_r22_pixels_granted(c->r22.pixels, &r->value.allocation_result);
+    }
     return 0;
 }
 
@@ -67,11 +74,17 @@ void sf_r22_bar_refused(struct sophia_sf_client *c, uint64_t ticket)
         ;
     if (i < q->count)
         sf_r22_requests_refused(&c->r22.requests, q->open[i].base.allocation_request_id);
+    else if (c->r22.pixels)
+        (void)sf_r22_pixels_refused(c->r22.pixels, ticket);
 }
 
 int sf_r22_bar_candidate(const uint8_t *b, size_t n)
 {
     struct sf_r22_allocation_request v;
+    const uint64_t kind = sf_get(b + 6, 2);
+    /* Nothing but streams.c makes these, and a caller cannot submit a record. */
+    if ((kind >= SOPHIA_SFT_OPEN && kind <= SOPHIA_SFT_COMMIT) || kind == SOPHIA_SF_RESOURCE_RETIRE)
+        return 0;
     return sf_r22_request_decode(b, n, &v);
 }
 
@@ -111,7 +124,8 @@ int sf_r22_bar_event(const uint8_t *b, size_t n, struct sophia_sf_record *r)
         r->value.allocation_result = v.base;
         return 0;
     }
-    return sophia_sf_decode(b, n, r) ? -1 : 0;
+    /* The frame events, and a Submitted that names a frame record. */
+    return sophia_sf_decode_revision(b, n, SOPHIA_SFT_REVISION, r) ? -1 : 0;
 }
 
 int sf_r22_bar_event_allowed(const struct sophia_sf_record *r)
@@ -121,7 +135,7 @@ int sf_r22_bar_event_allowed(const struct sophia_sf_record *r)
         return (r->header.kind >= SOPHIA_SF_NEGOTIATED && r->header.kind <= SOPHIA_SF_SUBMITTED) ||
                r->header.kind == SOPHIA_SF_ALLOCATION_RESULT ||
                r->header.kind == SOPHIA_SF_RESOURCE_STATUS ||
-               r->header.kind == SOPHIA_SF_RESOURCE_RELEASED;
+               r->header.kind == SOPHIA_SF_RESOURCE_RELEASED || frame(r->header.kind);
     /* Limits never changes, so no host announces it. */
     return object == SOPHIA_SF_OUTPUTS || object == SOPHIA_SF_INDICATORS ||
            object == SF_R22_OUTPUT_BINDINGS;
@@ -237,6 +251,11 @@ int sf_r22_session_may_change(const struct sophia_ss *s, uint64_t allocation_id)
     return settled(s) && sf_r22_client_may_change(&s->files.r22.client, allocation_id);
 }
 
+int sf_r22_session_idle(const struct sophia_ss *s)
+{
+    return !s->queued && !s->flight && !s->files.submit_stage;
+}
+
 int sf_r22_session_request(struct sophia_ss *s, const struct sophia_sf_allocation_request *want,
                            uint64_t binding_generation, uint64_t *request_id, uint64_t *ticket)
 {
@@ -252,11 +271,15 @@ int sf_r22_session_request(struct sophia_ss *s, const struct sophia_sf_allocatio
                                                                                : SOPHIA_9P_ARGUMENT;
     /* In a queue a newer publication could overtake it. Only a release may wait there. */
     if (!ss_room(s, sizeof(b)) ||
-        (want->operation != 3 && (!settled(s) || s->queued || s->flight || s->files.submit_stage)))
+        (want->operation != 3 && (!settled(s) || !sf_r22_session_idle(s))))
         return SOPHIA_9P_BUSY;
     /* A pair of destinations has one popout until its last picture has come back. */
     if (want->operation == 1 && want->role == SF_R22_POPOUT && s->files.r22.pixels &&
-        sf_r22_loans_popout(&s->files.r22.pixels->loans))
+        sf_r22_pixels_popout(s->files.r22.pixels))
+        return SOPHIA_9P_BUSY;
+    /* The commit after a change replaces the bar's picture, and can replace no other. */
+    if (want->operation == 2 && s->files.r22.pixels &&
+        sf_r22_pixels_keeps(s->files.r22.pixels, want->prior_id))
         return SOPHIA_9P_BUSY;
     q = &s->files.r22.requests;
     r = sf_r22_requests_make(q, &s->files.r22.client, want, binding_generation, b);

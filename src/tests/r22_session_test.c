@@ -832,6 +832,7 @@ static void open_two(struct rig *r)
     assert(!attach(r, &c));
     rig_settle(r);
     rig_ack(r);
+    r->p.revision = SOPHIA_SFT_REVISION; /* Submitted names frame records too */
     assert(sf_r22_session_limits(&r->s)->base.base.max_resource_bytes == 2097152);
     assert(ask(r, 1, 1, &id, &ticket) == SOPHIA_9P_BUSY);
     serve(r, SOPHIA_SF_OUTPUTS, "outputs-5", 0x501);
@@ -1297,6 +1298,294 @@ static void pixels(void)
     }
 }
 
+/* The record that the last call submitted, once it is acknowledged. */
+static void sent(struct rig *r, uint16_t kind, uint8_t *b)
+{
+    rig_run(r, 8);
+    memcpy(b, r->p.staged, 512);
+    assert(peer_get(b + 6, 2) == kind && peer_get(b, 4) <= 512);
+    rig_ack(r);
+    assert(sf_r22_session_idle(&r->s));
+}
+/* An event of Session's, which the caller takes. */
+static void tell(struct rig *r, uint16_t kind, uint8_t *b, size_t n)
+{
+    const struct sophia_sf_record *e = NULL;
+    unsigned i;
+    peer_put(b, n, 4);
+    peer_put(b + 4, 1, 2);
+    peer_put(b + 6, kind, 2);
+    peer_put(b + 8, PEER_EPOCH, 8);
+    peer_put(b + 16, 0, 8);
+    peer_put(b + 24, ++r->p.sequence, 8);
+    peer_raw(&r->p, b, n);
+    for (i = 0; i < 8 && sophia_ss_event(&r->s, &e); i++)
+        rig_step(r);
+    if (sophia_ss_state(&r->s) == SOPHIA_SS_FAILED)
+        return;
+    assert(e && e->header.kind == kind && !sophia_ss_consume(&r->s));
+}
+/* FrameStreamOpened or Closed for this open or close. */
+static void stream(struct rig *r, uint16_t kind, const uint8_t *q)
+{
+    uint8_t b[112] = {0};
+    memcpy(b + 32, q + 32, 72);
+    peer_put(b + 104, kind == SOPHIA_SFT_OPENED ? 1 : 6, 4);
+    peer_put(b + 108, kind == SOPHIA_SFT_OPENED ? 250 : 0, 4);
+    tell(r, kind, b, sizeof b);
+}
+/* FrameOutcome of a commit, with a credit. */
+static void outcome(struct rig *r, const uint8_t *q, unsigned kind)
+{
+    uint8_t b[148] = {0};
+    const uint8_t *c = q + 32 + 16; /* the scene, from its connection on */
+    memcpy(b + 32, q + 32, 8);
+    memcpy(b + 40, c, 40);
+    peer_put(b + 80, kind, 2);
+    peer_put(b + 82, kind == 3 ? 6 : 0, 2);
+    peer_put(b + 84, kind == 2 ? 5 : 0, 8);
+    peer_put(b + 92, 1, 8);
+    peer_put(b + 100, 1, 8);
+    memcpy(b + 108, c + 48, 8);       /* stream */
+    memcpy(b + 116, c + 72, 16);      /* the bar's allocation */
+    memcpy(b + 132, c + 40, 8);       /* binding */
+    peer_put(b + 140, kind == 1 ? 0 : 9000, 8);
+    tell(r, SOPHIA_SFT_OUTCOME, b, sizeof b);
+}
+static void refuse_commit(struct rig *r, const uint8_t *q, unsigned reason)
+{
+    uint8_t b[96] = {0};
+    const uint8_t *c = q + 32 + 16;
+    memcpy(b + 32, q + 32, 8);
+    memcpy(b + 40, c, 16);
+    memcpy(b + 56, c + 24, 16);
+    memcpy(b + 72, c + 48, 8);
+    memcpy(b + 80, c + 16, 8);
+    peer_put(b + 88, SOPHIA_SFT_COMMIT, 2);
+    peer_put(b + 90, reason, 2);
+    tell(r, SOPHIA_SFT_REFUSED, b, sizeof b);
+}
+static int commit(uint64_t binding, enum sf_r22_change change, uint64_t *ticket)
+{
+    const struct sf_r20_target t = {{0, 1, 1, 1, 1, 0, 0, 10, 10}, 0};
+    const struct sf_r22_scene v = {binding, change, 0, &t, 1};
+    return sf_r22_pixels_commit(&px, &v, ticket);
+}
+/* Commits, and Session shows it. The picture that it retires comes back if asked. */
+static void present(struct rig *r, uint64_t binding, enum sf_r22_change change, uint8_t *q)
+{
+    uint64_t ticket;
+    assert(!commit(binding, change, &ticket));
+    sent(r, SOPHIA_SFT_COMMIT, q);
+    outcome(r, q, 1);
+    outcome(r, q, 2);
+}
+static void open_stream(struct rig *r, uint64_t binding, uint8_t *q)
+{
+    uint64_t ticket;
+    assert(!sf_r22_pixels_open(&px, binding, &ticket));
+    sent(r, SOPHIA_SFT_OPEN, q);
+    stream(r, SOPHIA_SFT_OPENED, q);
+}
+static void grant_popout(struct rig *r, uint64_t alloc)
+{
+    uint64_t id;
+    assert(!popout(r, 1024, 512, &id));
+    show(r, 2, r->p.staged, alloc, 1, 2);
+    answer(r, r->p.staged, 1, 0, alloc, 1);
+    take(r, 1, id);
+    rig_run(r, 8);
+}
+static uint64_t shown(uint64_t binding, unsigned role)
+{
+    return sf_r22_pixels_stream(&px, binding)->shown[role].id;
+}
+
+static void streams(void)
+{
+    struct rig r;
+    static uint8_t a[512], b[512], q[512];
+    static const struct sf_r20_target none;
+    const struct sophia_sf_allocation_request taller = {
+        .transaction = 73, .operation = 2, .role = 2, .edge = 1, .prior_id = 0x63,
+        .parent_id = 0x61, .parent_presentation_epoch = 5, .anchor_width = 48,
+        .anchor_height = 32, .desired_width = 320, .desired_height = 400};
+    const struct sf_r22_scene many = {1, SF_R22_CHANGE_NONE, 0, &none, 1000}; /* never read */
+    uint8_t first[128], second[128];
+    uint64_t id, ticket;
+    enum sophia_ss_outcome done;
+    uint32_t error;
+    unsigned i, submits;
+
+    /* Two streams, answered in reverse order, each with its own credit. */
+    open_bars(&r);
+    memcpy(first, lend(&r, &px, 0x61, 1, 1), 128);
+    settle(&r, first);
+    settle(&r, lend(&r, &px, 0x62, 2, 1));
+    assert(!sf_r22_pixels_stream(&px, 1) && commit(1, SF_R22_CHANGE_BAR, &ticket) == SOPHIA_9P_BUSY);
+    assert(!sf_r22_pixels_open(&px, 1, &ticket));
+    assert(sf_r22_pixels_open(&px, 2, &ticket) == SOPHIA_9P_BUSY);
+    sent(&r, SOPHIA_SFT_OPEN, a);
+    assert(!sf_r22_pixels_open(&px, 2, &ticket));
+    sent(&r, SOPHIA_SFT_OPEN, b);
+    assert(peer_get(a + 88, 8) == 1 && peer_get(b + 88, 8) == 2); /* the binding */
+    assert(peer_get(a + 96, 8) == 1 && peer_get(b + 96, 8) == 2); /* the stream */
+    stream(&r, SOPHIA_SFT_OPENED, b);
+    assert(commit(1, SF_R22_CHANGE_BAR, &ticket) == SOPHIA_9P_BUSY);
+    /* An event to take and a read of SP2D hold no commit. */
+    r.p.hold_targets = 1;
+    r.s.files.r22.discovery_due = 1;
+    rig_run(&r, 4);
+    assert(!commit(2, SF_R22_CHANGE_BAR, &ticket));
+    sent(&r, SOPHIA_SFT_COMMIT, b);
+    assert(r.p.targets_held);
+    r.p.hold_targets = 0;
+    peer_answer_targets(&r.p);
+    stream(&r, SOPHIA_SFT_OPENED, a);
+    present(&r, 1, SF_R22_CHANGE_BAR, a);
+    assert(shown(1, 0) == 1 && !shown(2, 0) && sf_r22_pixels_stream(&px, 1)->presentation_epoch == 5);
+    assert(commit(2, SF_R22_CHANGE_NONE, &ticket) == SOPHIA_9P_BUSY);
+    outcome(&r, b, 2);
+    assert(shown(2, 0) == 2);
+    /* A refusal on one leaves the other alone, and the same picture can go again. */
+    settle(&r, lend(&r, &px, 0x62, 3, 1));
+    assert(!commit(2, SF_R22_CHANGE_BAR, &ticket));
+    sent(&r, SOPHIA_SFT_COMMIT, b);
+    present(&r, 1, SF_R22_CHANGE_NONE, a);
+    refuse_commit(&r, b, 2);
+    assert(shown(2, 0) == 2);
+    present(&r, 2, SF_R22_CHANGE_BAR, b);
+    assert(shown(2, 0) == 3);
+
+    /* A popout of 2 MiB is shown, and its bar can neither change nor lose it unasked. */
+    grant_popout(&r, 0x63);
+    memcpy(second, lend(&r, &px, 0x63, 4, 1), 128);
+    settle(&r, second);
+    present(&r, 1, SF_R22_CHANGE_POPOUT, a);
+    assert(shown(1, 0) == 1 && shown(1, 1) == 4);
+    assert(ask(&r, 2, 0x61, &id, &ticket) == SOPHIA_9P_BUSY);
+    assert(!sf_r22_session_request(&r.s, &taller, 0, &id, &ticket)); /* the popout can */
+    sent(&r, SOPHIA_SF_ALLOCATION_REQUEST, q);
+    answer(&r, q, 2, 1, 0, 0);
+    take(&r, 2, id);
+    /* It is released. Its picture stays until the next commit of the bar retires it. */
+    targets[32] = 2;
+    peer_put(targets + 4, 168, 4);
+    r.p.targets_bytes = 168;
+    release_popout(&r, 0x63);
+    assert(ask(&r, 2, 0x61, &id, &ticket) == SOPHIA_9P_BUSY);
+    assert(popout(&r, 1024, 512, &id) == SOPHIA_9P_BUSY && shown(1, 1) == 4);
+    assert(sf_r22_pixels_retire(&px, 4, &ticket) == SOPHIA_9P_BUSY);
+    assert(commit(1, SF_R22_CHANGE_NONE, &ticket) == SOPHIA_9P_BUSY);
+    present(&r, 1, SF_R22_CHANGE_LEAVE, a);
+    i = (unsigned)peer_get(a, 4); /* it ends with the retire */
+    assert(peer_get(a + 32 + 12, 2) == 2 && peer_get(a + i - 16, 8) == 4);
+    assert(!shown(1, 1) && popout(&r, 1024, 512, &id) == SOPHIA_9P_BUSY);
+    picture(&r, second, 0);
+    grant_popout(&r, 0x64);
+    /* One that is never shown is given back outside a commit, also behind another record. */
+    memcpy(second, lend(&r, &px, 0x64, 4, 2), 128);
+    settle(&r, second);
+    targets[32] = 2;
+    peer_put(targets + 4, 168, 4);
+    r.p.targets_bytes = 168;
+    release_popout(&r, 0x64);
+    submits = r.p.submits;
+    assert(!sf_r22_pixels_close(&px, 2, &ticket) && !sf_r22_pixels_retire(&px, 4, &ticket));
+    assert(commit(1, SF_R22_CHANGE_NONE, &ticket) == SOPHIA_9P_BUSY);
+    rig_run(&r, 8);
+    memcpy(b, r.p.staged, 512);
+    assert(peer_get(b + 6, 2) == SOPHIA_SFT_CLOSE && r.p.submits == submits + 1);
+    rig_ack(&r);
+    sent(&r, SOPHIA_SF_RESOURCE_RETIRE, q);
+    assert(peer_get(q + 56, 8) == 4 && peer_get(q + 64, 8) == 2);
+    assert(popout(&r, 1024, 512, &id) == SOPHIA_9P_BUSY);
+    picture(&r, second, 0);
+    stream(&r, SOPHIA_SFT_CLOSED, b);
+
+    /* A bar that changes needs a new stream, which retires the old picture. */
+    assert(!ask(&r, 2, 0x61, &id, &ticket));
+    sent(&r, SOPHIA_SF_ALLOCATION_REQUEST, q);
+    show(&r, 1, q, 0x61, 1, 1);
+    memcpy(targets + 40, targets + 104, 64);
+    peer_put(targets + 48, 2, 8);
+    peer_put(targets + 4, 104, 4);
+    peer_put(targets + 32, 1, 4);
+    r.p.targets_bytes = 104;
+    answer(&r, q, 1, 0, 0x61, 2);
+    take(&r, 1, id);
+    rig_run(&r, 8);
+    memcpy(second, lend(&r, &px, 0x61, 5, 1), 128);
+    settle(&r, second);
+    assert(commit(1, SF_R22_CHANGE_BAR, &ticket) == SOPHIA_9P_BUSY);
+    assert(sf_r22_pixels_open(&px, 1, &ticket) == SOPHIA_9P_BUSY);
+    assert(!sf_r22_pixels_close(&px, 1, &ticket));
+    sent(&r, SOPHIA_SFT_CLOSE, a);
+    stream(&r, SOPHIA_SFT_CLOSED, a);
+    open_stream(&r, 1, a);
+    present(&r, 1, SF_R22_CHANGE_BAR, a);
+    i = (unsigned)peer_get(a, 4);
+    assert(shown(1, 0) == 5 && peer_get(a + i - 16, 8) == 1);
+    picture(&r, first, 0);
+
+    /* Submits that are refused: the numbers go on, and each can be tried again. */
+    assert(sophia_ss_state(&r.s) == SOPHIA_SS_READY);
+    for (i = 0; i < 4; i++) {
+        unsigned again;
+        uint64_t tx = 0;
+        if (i == 1)
+            settle(&r, lend(&r, &px, 0x61, 1, 2));
+        for (again = 0; again < 2; again++) {
+            const int s = i == 0   ? sf_r22_pixels_open(&px, 2, &ticket)
+                          : i == 1 ? commit(1, SF_R22_CHANGE_BAR, &ticket)
+                          : i == 2 ? sf_r22_pixels_retire(&px, 1, &ticket)
+                                   : sf_r22_pixels_close(&px, 1, &ticket);
+            assert(!s);
+            r.p.policy = again ? P_ACCEPT : P_ERROR;
+            r.p.error = 22;
+            r.p.once = !again;
+            if (again) {
+                sent(&r, i == 0   ? SOPHIA_SFT_OPEN
+                         : i == 1 ? SOPHIA_SFT_COMMIT
+                         : i == 2 ? SOPHIA_SF_RESOURCE_RETIRE
+                                  : SOPHIA_SFT_CLOSE, q);
+                assert(peer_get(q + 32, 8) > tx);
+                if (i == 1)
+                    outcome(&r, q, 3);
+            } else {
+                rig_run(&r, 12);
+                assert(!sophia_ss_outcome(&r.s, ticket, &done, &error) &&
+                       done == SOPHIA_SS_REFUSED && error == 22);
+                tx = px.streams.last_transaction - (i == 1); /* a commit with a retire has two */
+            }
+        }
+    }
+    assert(shown(1, 0) == 5 && sophia_ss_state(&r.s) == SOPHIA_SS_READY);
+    assert(sf_r22_pixels_commit(&px, &many, &ticket) == SOPHIA_9P_ARGUMENT);
+    picture(&r, second, 0);
+    assert(!shown(1, 0));
+    rig_close(&r);
+
+    /* An event that answers nothing ends it: twice, and without any source. */
+    for (i = 0; i < 2; i++) {
+        if (i)
+            open_two(&r);
+        else {
+            open_bars(&r);
+            open_stream(&r, 1, a);
+        }
+        stream(&r, SOPHIA_SFT_OPENED, a);
+        rig_run(&r, 2);
+        assert(sophia_ss_state(&r.s) == SOPHIA_SS_FAILED);
+        rig_close(&r);
+    }
+    /* The sources come before the first request. */
+    open_two(&r);
+    assert(!ask(&r, 1, 1, &id, &ticket));
+    assert(sf_r22_pixels_attach(&r.s, &px, sources, 3) == SOPHIA_9P_ARGUMENT);
+    rig_close(&r);
+}
+
 /* Only requests go out, and it hears no record of a later slice. */
 static void reads_only(void)
 {
@@ -1365,8 +1654,9 @@ int main(void)
     discovery();
     requests();
     pixels();
+    streams();
     reads_only();
     older_sessions();
-    puts("revision 22 session: offer, welcome, same facts, pin, reopen, refusals, joined feeds, discovery, requests, pixels, older sessions passed");
+    puts("revision 22 session: offer, welcome, same facts, pin, reopen, refusals, joined feeds, discovery, requests, pixels, streams, older sessions passed");
     return 0;
 }

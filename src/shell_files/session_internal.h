@@ -41,6 +41,13 @@ int sf_r22_pixels_drive(struct sf_r22_pixels *);
 int sf_r22_pixels_owns(const struct sf_r22_pixels *, struct sophia_9p_handle);
 int sf_r22_pixels_reply(struct sf_r22_pixels *, const struct sophia_9p_reply *);
 int sf_r22_pixels_event(struct sf_r22_pixels *, const uint8_t *, size_t, uint64_t sequence);
+/* A frame event, a grant that the client took, and a refused submit. */
+int sf_r22_pixels_frame(struct sf_r22_pixels *, const struct sophia_sf_record *);
+void sf_r22_pixels_granted(struct sf_r22_pixels *, const struct sophia_sf_allocation_result *);
+int sf_r22_pixels_refused(struct sf_r22_pixels *, uint64_t ticket);
+/* Do its pictures hold a new popout, or a change of this bar? */
+int sf_r22_pixels_popout(const struct sf_r22_pixels *);
+int sf_r22_pixels_keeps(const struct sf_r22_pixels *, uint64_t allocation_id);
 /* pixel-pull-v1: the next request, and its reply. */
 int sf_r22_bar_drive(struct sophia_sf_client *);
 int sf_r22_bar_reply(struct sophia_sf_client *, const struct sophia_9p_reply *);

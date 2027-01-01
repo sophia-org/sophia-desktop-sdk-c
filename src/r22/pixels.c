@@ -16,7 +16,7 @@ int sf_r22_pixels_attach(struct sophia_ss *s, struct sf_r22_pixels *p, uint8_t *
 {
     const struct sf_r22_limits *v = sf_r22_session_limits(s);
     uint32_t i;
-    if (!v || !p || !sources || s->files.r22.pixels)
+    if (!v || !p || !sources || s->files.r22.pixels || s->files.r22.requests.last_id)
         return SOPHIA_9P_ARGUMENT;
     memset(p, 0, sizeof(*p));
     if (count != v->max_bar_sources ||
@@ -25,6 +25,7 @@ int sf_r22_pixels_attach(struct sophia_ss *s, struct sf_r22_pixels *p, uint8_t *
                           v->base.base.max_live_resources))
         return s->files.terminal = SOPHIA_9P_INVALID;
     p->loans.names = NAMES;
+    sf_r22_streams_init(&p->streams, v);
     for (i = 0; i < count; i++)
         p->source[i] = sources[i];
     p->session = s;
@@ -151,5 +152,157 @@ int sf_r22_pixels_reply(struct sf_r22_pixels *p, const struct sophia_9p_reply *r
 int sf_r22_pixels_event(struct sf_r22_pixels *p, const uint8_t *b, size_t n, uint64_t sequence)
 {
     struct sf_r22_loan_result r;
-    return p ? sf_r22_loans_event(&p->loans, b, n, sequence, &r) : -1;
+    if (!p || sf_r22_loans_event(&p->loans, b, n, sequence, &r))
+        return -1;
+    if (r.change == SF_R22_LOAN_RETURNED)
+        sf_r22_streams_returned(&p->streams, &r.loan);
+    return 0;
+}
+
+int sf_r22_pixels_frame(struct sf_r22_pixels *p, const struct sophia_sf_record *r)
+{
+    return p ? sf_r22_streams_event(&p->streams, &p->loans, r) : -1;
+}
+
+void sf_r22_pixels_granted(struct sf_r22_pixels *p, const struct sophia_sf_allocation_result *v)
+{
+    sf_r22_streams_granted(&p->streams, &p->session->files.r22.client, v);
+}
+
+int sf_r22_pixels_popout(const struct sf_r22_pixels *p)
+{
+    return sf_r22_loans_popout(&p->loans);
+}
+
+/* The bar of this binding must wait with a change: see sf_r22_streams_popout. */
+int sf_r22_pixels_keeps(const struct sf_r22_pixels *p, uint64_t allocation)
+{
+    const struct sf_r22_client *c = &p->session->files.r22.client;
+    uint32_t i;
+    for (i = 0; i < c->held_count; i++)
+        if (c->held[i].allocation_id == allocation && c->held[i].role == SF_R22_BAR)
+            return sf_r22_streams_popout(&p->streams, c->held[i].binding_generation);
+    return 0;
+}
+
+/* The submit with this ticket was refused. */
+int sf_r22_pixels_refused(struct sf_r22_pixels *p, uint64_t ticket)
+{
+    struct sf_r22_streams *s = &p->streams;
+    uint32_t i;
+    for (i = 0; i < SF_R22_MAX_SOURCES; i++) {
+        const struct sf_r22_stream *v = &s->of[i];
+        if (v->ticket == ticket)
+            return v->frame.pending_transaction
+                       ? sf_r22_streams_refused(s, &p->loans, SOPHIA_SFT_COMMIT,
+                                                v->frame.pending_transaction)
+                       : sf_r22_streams_refused(s, &p->loans, SOPHIA_SFT_OPEN, v->frame.opening);
+        if (v->close_ticket == ticket)
+            return sf_r22_streams_refused(s, &p->loans, SOPHIA_SFT_CLOSE, v->frame.closing);
+    }
+    for (i = 0; i < p->loans.picture_count; i++)
+        if (p->loans.pictures[i].live && p->loans.pictures[i].ticket == ticket)
+            return sf_r22_streams_refused(s, &p->loans, SOPHIA_SF_RESOURCE_RETIRE,
+                                          p->loans.pictures[i].retiring);
+    return 0;
+}
+
+enum { RECORD = 128, COMMIT = 400, TARGET = 48 }; /* the most of each, with the envelope */
+
+/* May a record of this size go now? At once: nothing else is on its way. */
+static int may(const struct sf_r22_pixels *p, const uint64_t *ticket, size_t bytes, int at_once)
+{
+    if (!p || !p->session || !ticket)
+        return SOPHIA_9P_ARGUMENT;
+    if (!live(p))
+        return p->session->files.terminal ? p->session->files.terminal : SOPHIA_9P_CLOSED;
+    return ss_room(p->session, bytes) && (!at_once || sf_r22_session_idle(p->session))
+               ? 0
+               : SOPHIA_9P_BUSY;
+}
+
+static int send(struct sf_r22_pixels *p, int made, const uint8_t *b, size_t n, uint64_t *ticket)
+{
+    if (made)
+        return made == -4 ? SOPHIA_9P_ARGUMENT : SOPHIA_9P_BUSY;
+    return ss_admit_encoded(p->session, b, n, ticket); /* there is room */
+}
+
+static struct sf_r22_stream *of(struct sf_r22_pixels *p, uint64_t binding)
+{
+    return (struct sf_r22_stream *)sf_r22_streams_find(&p->streams, binding);
+}
+
+int sf_r22_pixels_open(struct sf_r22_pixels *p, uint64_t binding, uint64_t *ticket)
+{
+    uint8_t b[RECORD];
+    size_t n;
+    int r = may(p, ticket, sizeof(b), 1);
+    if (r)
+        return r;
+    r = send(p, sf_r22_streams_open(&p->streams, &p->session->files.r22.client, binding, b,
+                                    sizeof(b), &n), b, n, ticket);
+    if (!r) {
+        of(p, binding)->ticket = *ticket;
+        (void)ss_pump(p->session, 0);
+    }
+    return r;
+}
+
+int sf_r22_pixels_close(struct sf_r22_pixels *p, uint64_t binding, uint64_t *ticket)
+{
+    uint8_t b[RECORD];
+    size_t n;
+    int r = may(p, ticket, sizeof(b), 0);
+    if (r)
+        return r;
+    r = send(p, sf_r22_streams_close(&p->streams, binding, b, sizeof(b), &n), b, n, ticket);
+    if (!r) {
+        of(p, binding)->close_ticket = *ticket;
+        (void)ss_pump(p->session, 0);
+    }
+    return r;
+}
+
+int sf_r22_pixels_commit(struct sf_r22_pixels *p, const struct sf_r22_scene *want,
+                         uint64_t *ticket)
+{
+    uint8_t b[COMMIT + SF_R20_MAX_TARGETS * TARGET];
+    size_t n;
+    int r;
+    if (!want || want->count > SF_R20_MAX_TARGETS)
+        return SOPHIA_9P_ARGUMENT;
+    r = may(p, ticket, COMMIT + want->count * TARGET, 1);
+    if (r)
+        return r;
+    r = send(p, sf_r22_streams_commit(&p->streams, &p->loans, &p->session->files.r22.client, want,
+                                      b, sizeof(b), &n), b, n, ticket);
+    if (!r) {
+        of(p, want->binding_generation)->ticket = *ticket;
+        (void)ss_pump(p->session, 0);
+    }
+    return r;
+}
+
+int sf_r22_pixels_retire(struct sf_r22_pixels *p, uint64_t id, uint64_t *ticket)
+{
+    uint8_t b[RECORD];
+    size_t n;
+    uint32_t i;
+    int r = may(p, ticket, sizeof(b), 0);
+    if (r)
+        return r;
+    r = send(p, sf_r22_streams_retire(&p->streams, &p->loans, id, b, sizeof(b), &n), b, n, ticket);
+    if (!r) {
+        for (i = 0; i < p->loans.picture_count; i++)
+            if (p->loans.pictures[i].loan.resource_id == id)
+                p->loans.pictures[i].ticket = *ticket;
+        (void)ss_pump(p->session, 0);
+    }
+    return r;
+}
+
+const struct sf_r22_stream *sf_r22_pixels_stream(const struct sf_r22_pixels *p, uint64_t binding)
+{
+    return live(p) ? sf_r22_streams_find(&p->streams, binding) : NULL;
 }

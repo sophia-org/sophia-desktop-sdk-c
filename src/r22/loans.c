@@ -261,6 +261,7 @@ static struct sf_r22_picture *spend(struct sf_r22_loans *l, const struct sf_r22_
     if (i == l->picture_count)
         l->picture_count++;
     l->pictures[i].loan = *loan;
+    l->pictures[i].retiring = l->pictures[i].ticket = 0;
     return &l->pictures[i];
 }
 

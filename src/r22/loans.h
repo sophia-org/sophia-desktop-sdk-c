@@ -53,6 +53,8 @@ enum sf_r22_loan_phase {
 struct sf_r22_picture {
     struct sf_r22_loan loan; /* of its last accepted offer; row.source owns the id for good */
     int live;                /* accepted, and ResourceReleased has not come */
+    uint64_t retiring;       /* the transaction of our ResourceRetire, or 0: streams.h */
+    uint64_t ticket;         /* of its submission */
 };
 /* SDK-owned fields. */
 struct sf_r22_loans {

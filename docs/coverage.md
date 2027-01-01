@@ -831,8 +831,23 @@ generation, and EINVAL and EAGAIN are told to the caller. No other popout can be
 until the last loan of a popout has settled and its last picture has come back.
 `src/tests/shell_r22_names.tsv` is shared with the Rust SDK. Mapping needs Linux.
 
-The session refuses every other submission and ends on an event of a later slice. Input
-has no code yet, and streams only the codecs of their frame records.
+Each binding has its own frame stream with its own credit. `sf_r22_pixels_open`, `_commit`,
+`_close` and `_retire` in `src/r22/pixels.h` send the records, and `src/r22/streams.c` fills
+in every identity. Stream ids, candidate generations and transactions are three rising
+series of the connection, and a refused number is not used again. A commit changes the bar's
+picture, its popout's or neither, or takes the popout away, and it retires the picture that
+it replaces. A commit that is refused or rejected changes nothing. Files, events and `SP2D`
+reads hold none of these records.
+
+What is shown belongs to the binding, so a new stream goes on from there. A bar that has
+changed needs a new stream, and it cannot change while its popout is shown. A popout that
+was released or ended stays shown until the next commit of its bar, which must take it
+away. A picture that was never shown can be given back alone. Session must answer with every
+identity that was sent, and any other answer ends the session.
+`src/tests/shell_r22_streams.tsv` is shared with the Rust SDK.
+
+The session refuses every other submission and ends on an event of a later slice. Input has
+no code yet.
 
 `src/r22/allocation.c` holds the codecs of `AllocationRequest` and
 `AllocationResult` with `binding_generation`, 176 and 208 bytes with the
@@ -937,8 +952,7 @@ in `src/tests/`.
 - It sets no time limit, sends nothing and closes nothing. After the end the caller
   closes the connection, and does not reuse a source whose loan had not ended.
 
-No session calls it. Writing `SP1O` and choosing which bar goes first are not
-decided here.
+Choosing which bar goes first is left to the caller.
 
 `src/r22/frame.c` holds the codecs of `FrameStreamOpen`, `FrameStreamClose`,
 `FrameStreamOpened`, `FrameStreamClosed`, `FrameCommit` and `FrameOutcome`. Their
@@ -954,9 +968,6 @@ Rust SDK.
   need differ. The table has such a pair for each record.
 - A commit is a bar, or a bar and its popout. An overlay or an embedded image is
   refused. `FrameRefused` names no binding and keeps the older codec.
-
-No session submits or accepts these records. Nothing compares an outcome with its
-stream's binding yet.
 
 `src/r22/loans.c` holds the codecs of `SP1O`, `SP1Q` and `SP1R` and the state of
 one pixel loan for each of up to three bars. `SP1O` keeps its layout, but its
