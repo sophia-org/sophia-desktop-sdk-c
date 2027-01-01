@@ -1068,17 +1068,21 @@ and keyboard input in a popout. The [admin draft](../spec/sophia-admin-files-v2.
 describes requests for a named opening. Their layouts and golden tables
 are included for review.
 
-Of the shell draft, this SDK has only a private codec for selection and the
-312-byte Limits object. It covers all sixteen sets of `TARGET_POINTER`,
-`CONTENT_OVERLAY`, `NAMED_OPENINGS` and `POPOUT_KEYS`. Revision 20's codec
-checks the first 296 bytes. The revision's other records have no codec: the
-136-byte `AllocationRequest`, `NamedOpenings`, `Action` of kind 5, `TAKES_KEYS`
-and the key lease. No client here can offer the revision, and no admin
+Of the shell draft, this SDK has only private codecs for selection, the
+312-byte Limits object and the 136-byte `AllocationRequest`. They cover all
+sixteen sets of `TARGET_POINTER`, `CONTENT_OVERLAY`, `NAMED_OPENINGS` and
+`POPOUT_KEYS`. Revision 20's codec checks the first 296 bytes of Limits. The
+request takes an overlay, role 4, only with `CONTENT_OVERLAY`, and a nonzero
+`opening_event_id` only to acquire a popout when both `NAMED_OPENINGS` and
+`POPOUT_KEYS` were selected. The revision's other records have no codec:
+`NamedOpenings`, `Action` of kind 5, `TAKES_KEYS`, the key lease and the
+overlay's part of a commit. No client here can offer the revision, and no admin
 version 2 command is implemented.
 
-The codec is in `src/r21/`. Only its test contains it; no library does.
-`src/tests/shell_r21_selection.tsv` holds 166 cases, written without either
-codec and shared byte for byte with the Rust SDK.
+The codecs are in `src/r21/`. Only their tests contain them; no library does.
+`shell_r21_selection.tsv` and `shell_r21_allocations.tsv` in `src/tests/` hold
+166 and 148 cases, written without either codec and shared byte for byte with
+the Rust SDK.
 
 ## Shell revision 20, selection, Limits, scenes and pointer records
 

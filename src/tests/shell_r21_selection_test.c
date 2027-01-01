@@ -125,7 +125,7 @@ static void table(uint8_t *plain, uint8_t *full)
 static void fields(const uint8_t *full)
 {
     struct sf_r21_limits v;
-    assert(!sf_r21_limits_decode(full, SIZE, EXTENSIONS, &v));
+    assert(!sf_r21_limits_decode(full, SIZE, SF_R21_EXTENSIONS, &v));
     assert(v.base.header.epoch == 7 && v.base.base.grant_connection_epoch == 7);
     assert(v.base.hover_granted && v.base.press_granted && v.base.drag_granted);
     assert(v.base.max_overlays == 1 && v.base.overlay_lifetime_ms == 5000);
@@ -144,7 +144,7 @@ static void refusals(const uint8_t *plain, const uint8_t *full)
     size_t n, m = 77;
     unsigned bit;
 
-    assert(!sf_r21_limits_decode(full, SIZE, EXTENSIONS, &good));
+    assert(!sf_r21_limits_decode(full, SIZE, SF_R21_EXTENSIONS, &good));
     memset(dst, 0xa5, sizeof(dst));
     /* No other extension can be offered, served, read or written. */
     for (bit = 0; bit < 64; bit++) {
@@ -156,7 +156,7 @@ static void refusals(const uint8_t *plain, const uint8_t *full)
         assert(!sf_r21_offer(0, &offer));
         assert(sf_r21_select(&offer, other, &capabilities) == -4 && capabilities == 5);
         assert(sf_r21_limits_decode(plain, SIZE, other, &v) == -4);
-        assert(sf_r21_limits_encode(dst, SIZE, EXTENSIONS | other, &good, &m) == -4);
+        assert(sf_r21_limits_encode(dst, SIZE, SF_R21_EXTENSIONS | other, &good, &m) == -4);
     }
     /* The full set of values needs the full selection. */
     for (set = 0; set < 15; set++)
@@ -165,7 +165,7 @@ static void refusals(const uint8_t *plain, const uint8_t *full)
     do {                                                                                           \
         v = good;                                                                                  \
         change;                                                                                    \
-        assert(sf_r21_limits_encode(dst, SIZE, EXTENSIONS, &v, &m) == -1);                         \
+        assert(sf_r21_limits_encode(dst, SIZE, SF_R21_EXTENSIONS, &v, &m) == -1);                         \
         assert(m == 77 && dst[0] == 0xa5);                                                         \
     } while (0)
     REFUSED(v.max_named_openings = 0);

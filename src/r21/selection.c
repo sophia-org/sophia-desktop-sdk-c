@@ -4,11 +4,10 @@
 #include "../shell_files/internal.h"
 
 #define OLD_EXTENSIONS (SF_R20_POINTER | SF_R20_OVERLAY)
-#define EXTENSIONS (OLD_EXTENSIONS | SF_R21_OPENINGS | SF_R21_KEYS)
 
 int sf_r21_offer(uint64_t extensions, struct sophia_sf_negotiate *offer)
 {
-    if (!offer || extensions & ~EXTENSIONS)
+    if (!offer || extensions & ~SF_R21_EXTENSIONS)
         return -4;
     *offer = (struct sophia_sf_negotiate){SF_R21_REVISION, SF_R21_REVISION,
                                           SF_R20_BASE | extensions};
@@ -18,7 +17,7 @@ int sf_r21_offer(uint64_t extensions, struct sophia_sf_negotiate *offer)
 int sf_r21_select(const struct sophia_sf_negotiate *offer, uint64_t implemented,
                   uint64_t *capabilities)
 {
-    if (!offer || !capabilities || implemented & ~EXTENSIONS)
+    if (!offer || !capabilities || implemented & ~SF_R21_EXTENSIONS)
         return -4;
     if (offer->minimum_revision != SF_R21_REVISION || offer->maximum_revision != SF_R21_REVISION ||
         (offer->required_capabilities & ~implemented) != SF_R20_BASE)
@@ -33,7 +32,7 @@ int sf_r21_reply(const struct sophia_sf_negotiate *offer, const struct sophia_sf
     int status;
     if (!reply)
         return -4;
-    status = sf_r21_select(offer, EXTENSIONS, &expected);
+    status = sf_r21_select(offer, SF_R21_EXTENSIONS, &expected);
     if (status)
         return status;
     return reply->selected_revision == SF_R21_REVISION && reply->capabilities == expected &&
@@ -65,7 +64,7 @@ int sf_r21_limits_encode(void *dst, size_t capacity, uint64_t extensions,
     uint8_t b[SF_R21_LIMITS_BYTES] = {0}, *x = b + SF_R20_LIMITS_BYTES;
     size_t n;
     int status;
-    if (!dst || !v || !written || capacity < sizeof(b) || extensions & ~EXTENSIONS)
+    if (!dst || !v || !written || capacity < sizeof(b) || extensions & ~SF_R21_EXTENSIONS)
         return -4;
     if (check(v, extensions))
         return -1;
@@ -88,7 +87,7 @@ int sf_r21_limits_decode(const void *src, size_t bytes, uint64_t extensions,
     const uint8_t *b = src, *x;
     uint8_t base[SF_R20_LIMITS_BYTES];
     struct sf_r21_limits v;
-    if (!src || !out || extensions & ~EXTENSIONS)
+    if (!src || !out || extensions & ~SF_R21_EXTENSIONS)
         return -4;
     if (bytes != SF_R21_LIMITS_BYTES || sf_get(b, 4) != bytes)
         return -1;
