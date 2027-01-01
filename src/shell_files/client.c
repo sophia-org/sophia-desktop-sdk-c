@@ -531,6 +531,8 @@ static int receive(struct sophia_sf_client *c, const struct sophia_9p_reply *r)
         c->r22.pull_op.active = 0;
         return sf_r22_bar_reply(c, r);
     }
+    if (c->r22.pixels && sf_r22_pixels_owns(c->r22.pixels, r->handle))
+        return sf_r22_pixels_reply(c->r22.pixels, r);
 #endif
     return sf_panel_reply(c->panel, r);
 }

@@ -45,6 +45,7 @@ struct sophia_sf_status {
 #endif
 #ifdef SOPHIA_OUTPUT_BAR
 #include "r22/requests.h"
+struct sf_r22_pixels;
 #define SOPHIA_SF_OBJECT_KINDS SF_R22_OUTPUT_BINDINGS
 #else
 #define SOPHIA_SF_OBJECT_KINDS SOPHIA_SF_FOCUSED_LABELS
@@ -144,6 +145,7 @@ struct sophia_sf_client {
         struct sophia_sf_operation pull_op;
         uint32_t pull_fid;
         uint8_t pull_stage, discovery_due;
+        struct sf_r22_pixels *pixels; /* the loans, once the caller attached its sources */
     } r22;
 #endif
 };

@@ -36,6 +36,11 @@ int sf_r22_bar_outputs(struct sophia_sf_client *, size_t bytes);
 /* An AllocationRequest to send, and the ticket of one whose submit was refused. */
 int sf_r22_bar_candidate(const uint8_t *, size_t);
 void sf_r22_bar_refused(struct sophia_sf_client *, uint64_t ticket);
+/* src/r22/pixels.c: the next SP1O, its reply, and an event of a loan. NULL: no source. */
+int sf_r22_pixels_drive(struct sf_r22_pixels *);
+int sf_r22_pixels_owns(const struct sf_r22_pixels *, struct sophia_9p_handle);
+int sf_r22_pixels_reply(struct sf_r22_pixels *, const struct sophia_9p_reply *);
+int sf_r22_pixels_event(struct sf_r22_pixels *, const uint8_t *, size_t, uint64_t sequence);
 /* pixel-pull-v1: the next request, and its reply. */
 int sf_r22_bar_drive(struct sophia_sf_client *);
 int sf_r22_bar_reply(struct sophia_sf_client *, const struct sophia_9p_reply *);

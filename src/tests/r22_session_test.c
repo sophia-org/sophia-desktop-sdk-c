@@ -2,7 +2,7 @@
  * host is scripted; none offers the revision yet. Its records are shared with
  * the Rust SDK and written from the layout, not by a codec. */
 #include "shell_session_peer.h"
-#include "../r22/session.h"
+#include "../r22/pixels.h"
 
 enum { BINDINGS = SF_R22_OUTPUT_BINDINGS, ROOM = 1100, ROWS = 32 };
 static const struct sophia_sf_negotiated welcome = {22, PEER_EPOCH, SF_R22_BASE | 2, 16, 128, 16, 1};
@@ -64,7 +64,7 @@ static void say_part(struct rig *r, const char *name, size_t part)
 }
 static void say(struct rig *r, const char *name) { say_part(r, name, row(name)->size); }
 /* SP2D with one bar, or with no row. */
-static uint8_t targets[104];
+static uint8_t targets[360];
 static void serve_targets(struct rig *r, unsigned count)
 {
     static const uint64_t bar[8] = {0x61, 1, 1, 1, 1920, 32, 1, 1 | UINT64_C(1) << 32};
@@ -816,42 +816,48 @@ static void take(struct rig *r, unsigned status, uint64_t id)
 static uint32_t held(struct rig *r) { return sf_r22_session_client(&r->s)->held_count; }
 
 /* Requests and results over the wire. The Rust SDK runs the same sequences. */
+/* Two bindings read, and no bar yet. The first host grants 2 MiB for an image. */
+static void open_two(struct rig *r)
+{
+    static uint8_t limits[ROOM];
+    struct sophia_ss_config c = asks();
+    uint64_t id = 0, ticket = 0;
+    assert(row("limits")->size == 360);
+    memcpy(limits, row("limits")->bytes, 360);
+    assert(peer_get(limits + 56, 8) == 4194304);
+    peer_put(limits + 56, 2097152, 8);
+    admit(r);
+    r->p.object_data[SOPHIA_SF_LIMITS] = limits;
+    r->p.bindings_shown = 1;
+    assert(!attach(r, &c));
+    rig_settle(r);
+    rig_ack(r);
+    assert(sf_r22_session_limits(&r->s)->base.base.max_resource_bytes == 2097152);
+    assert(ask(r, 1, 1, &id, &ticket) == SOPHIA_9P_BUSY);
+    serve(r, SOPHIA_SF_OUTPUTS, "outputs-5", 0x501);
+    serve(r, BINDINGS, "bindings-2", 0x902);
+    say(r, "say-outputs-5");
+    hear(r, SOPHIA_SF_OUTPUTS, 5, 0x501);
+    assert(!fetch(r, SOPHIA_SF_OUTPUTS, 5, 0x501));
+    say(r, "say-bindings-2");
+    hear(r, BINDINGS, 5, 0x902);
+    assert(!fetch(r, BINDINGS, 5, 0x902) && asks_for(r, "12", 0));
+    rig_ack(r);
+    /* SP2D was read before any grant, and had no row. */
+    assert(r->p.target_reads == 1 && !held(r));
+}
+
 static void requests(void)
 {
     struct rig r;
-    uint8_t first[176], second[176], limits[ROOM];
+    uint8_t first[176], second[176];
     uint64_t id = 0, ticket = 0;
     enum sophia_ss_outcome outcome;
     uint32_t error;
     unsigned i, submits;
 
-    /* Two bars, granted in reverse order. The first host grants 2 MiB for an image. */
-    assert(row("limits")->size == 360);
-    memcpy(limits, row("limits")->bytes, 360);
-    assert(peer_get(limits + 56, 8) == 4194304);
-    peer_put(limits + 56, 2097152, 8);
-    {
-        struct sophia_ss_config c = asks();
-        admit(&r);
-        r.p.object_data[SOPHIA_SF_LIMITS] = limits;
-        r.p.bindings_shown = 1;
-        assert(!attach(&r, &c));
-        rig_settle(&r);
-        rig_ack(&r);
-    }
-    assert(sf_r22_session_limits(&r.s)->base.base.max_resource_bytes == 2097152);
-    assert(ask(&r, 1, 1, &id, &ticket) == SOPHIA_9P_BUSY);
-    serve(&r, SOPHIA_SF_OUTPUTS, "outputs-5", 0x501);
-    serve(&r, BINDINGS, "bindings-2", 0x902);
-    say(&r, "say-outputs-5");
-    hear(&r, SOPHIA_SF_OUTPUTS, 5, 0x501);
-    assert(!fetch(&r, SOPHIA_SF_OUTPUTS, 5, 0x501));
-    say(&r, "say-bindings-2");
-    hear(&r, BINDINGS, 5, 0x902);
-    assert(!fetch(&r, BINDINGS, 5, 0x902) && asks_for(&r, "12", 0));
-    rig_ack(&r);
-    /* SP2D was read before any grant, and had no row. */
-    assert(r.p.target_reads == 1 && !held(&r));
+    /* Two bars, granted in reverse order. */
+    open_two(&r);
     submits = r.p.submits;
     assert(!ask(&r, 1, 1, &id, &ticket) && id == 1);
     /* It went out at once, and nothing else goes until its Submitted is acknowledged. */
@@ -954,6 +960,343 @@ static void requests(void)
     }
 }
 
+/* One row of SP2D for what was asked in q, and how many rows it has now. */
+static void show(struct rig *r, unsigned at, const uint8_t *q, uint64_t alloc, unsigned source,
+                 unsigned role)
+{
+    uint8_t *b = targets + 40 + 64 * at;
+    peer_put(b, alloc, 8);
+    peer_put(b + 8, 1, 8);
+    memcpy(b + 16, q + 56, 16);                       /* output */
+    peer_put(b + 32, peer_get(q + 32 + 112, 4), 8);   /* pixels, at scale 1 */
+    peer_put(b + 40, peer_get(q + 32 + 116, 4), 8);
+    memcpy(b + 48, q + 32 + 136, 8);                  /* binding */
+    peer_put(b + 56, source, 4);
+    peer_put(b + 60, role, 4);
+    peer_put(targets + 4, 40 + 64 * (at + 1), 4);
+    peer_put(targets + 32, at + 1, 4);
+    r->p.targets_bytes = 40 + 64 * (at + 1);
+}
+/* The bar of this binding, granted and shown as row binding - 1. */
+static void bar(struct rig *r, uint64_t binding, uint64_t alloc)
+{
+    uint64_t id, ticket;
+    assert(!ask(r, 1, binding, &id, &ticket));
+    rig_run(r, 8);
+    rig_ack(r);
+    show(r, (unsigned)binding - 1, r->p.staged, alloc, (unsigned)binding, 1);
+    answer(r, r->p.staged, 1, 0, alloc, 1);
+    take(r, 1, id);
+    rig_run(r, 8);
+}
+/* A popout of this size on a held bar of source 1. */
+static int popout(struct rig *r, uint32_t width, uint32_t height, uint64_t *id)
+{
+    const struct sophia_sf_allocation_request v = {
+        .transaction = 72, .operation = 1, .role = 2, .edge = 1, .parent_id = 0x61,
+        .parent_presentation_epoch = 5, .anchor_width = 48, .anchor_height = 32,
+        .desired_width = width, .desired_height = height};
+    uint64_t ticket;
+    const int status = sf_r22_session_request(&r->s, &v, 0, id, &ticket);
+    if (!status) {
+        rig_run(r, 8);
+        rig_ack(r);
+    }
+    return status;
+}
+static void release_popout(struct rig *r, uint64_t alloc)
+{
+    uint64_t id, ticket;
+    assert(!ask(r, 3, alloc, &id, &ticket));
+    rig_run(r, 8);
+    rig_ack(r);
+    answer(r, r->p.staged, 3, 0, alloc, 1);
+    take(r, 3, id);
+}
+/* Events of the loan that offer o opened. The records are written at their offsets. */
+enum { Q = 1, R = 2, CANCELLED = 4 };
+static void control(struct rig *r, const uint8_t *o, int what)
+{
+    uint8_t b[96] = {0};
+    memcpy(b, what & Q ? "SP1Q" : "SP1R", 4);
+    peer_put(b + 4, 96, 4);
+    memcpy(b + 8, o + 8, 24);
+    peer_put(b + 32, ++r->p.sequence, 8);
+    memcpy(b + 40, o + 32, 24);
+    if (what & Q) {
+        memcpy(b + 64, o + 112, 16);
+        peer_put(b + 80, peer_get(o + 120, 4) * peer_get(o + 124, 4) * 4, 8);
+    } else if (what & CANCELLED)
+        peer_put(b + 88, 11, 8);
+    peer_raw(&r->p, b, sizeof b);
+}
+/* ResourceStatus 2 or 4, or with status 0 ResourceReleased. The caller takes both. */
+static void picture(struct rig *r, const uint8_t *o, unsigned status)
+{
+    const struct sophia_sf_record *e = NULL;
+    uint8_t b[88] = {0};
+    const size_t n = status ? 88 : 74;
+    unsigned i;
+    peer_put(b, n, 4);
+    peer_put(b + 4, 1, 2);
+    peer_put(b + 6, status ? 33 : 34, 2);
+    peer_put(b + 8, PEER_EPOCH, 8);
+    peer_put(b + 24, ++r->p.sequence, 8);
+    memcpy(b + 32, o + 32, 8);
+    memcpy(b + 40, o + 8, 16);
+    memcpy(b + 56, o + 40, 16);
+    if (status) {
+        peer_put(b + 72, status, 2);
+        peer_put(b + 74, status == 4 ? 11 : 0, 2);
+        peer_put(b + 80, status == 2 ? peer_get(o + 120, 4) * peer_get(o + 124, 4) * 4 : 0, 8);
+    }
+    peer_raw(&r->p, b, n);
+    for (i = 0; i < 8 && sophia_ss_event(&r->s, &e); i++)
+        rig_step(r);
+    if (sophia_ss_state(&r->s) == SOPHIA_SS_FAILED)
+        return;
+    assert(e && e->header.kind == (status ? SOPHIA_SF_RESOURCE_STATUS : SOPHIA_SF_RESOURCE_RELEASED));
+    assert(!sophia_ss_consume(&r->s));
+}
+static void settle(struct rig *r, const uint8_t *o)
+{
+    control(r, o, Q);
+    picture(r, o, 2);
+    control(r, o, R);
+    rig_run(r, 4);
+    rig_ack(r);
+}
+/* Paints, offers and returns the SP1O as it was received. */
+static const uint8_t *lend(struct rig *r, struct sf_r22_pixels *p, uint64_t alloc, uint64_t id,
+                           uint64_t generation)
+{
+    const unsigned at = r->p.ring_writes;
+    const uint8_t *o = r->p.ring_bytes[at];
+    assert(sf_r22_pixels_fill(p, alloc) && !sf_r22_pixels_offer(p, alloc));
+    rig_run(r, 4);
+    assert(r->p.ring_writes == at + 1 && r->p.ring_used[at] == 128);
+    assert(peer_get(o + 32, 8) == p->loans.last_number && peer_get(o + 56, 8) == alloc);
+    assert(peer_get(o + 40, 8) == id && peer_get(o + 48, 8) == generation);
+    return o;
+}
+
+static uint8_t memory[3][4194304];
+static uint8_t *const sources[3] = {memory[0], memory[1], memory[2]};
+static struct sf_r22_pixels px;
+
+static void open_bars(struct rig *r)
+{
+    open_two(r);
+    assert(!sf_r22_pixels_attach(&r->s, &px, sources, 3));
+    bar(r, 1, 0x61);
+    bar(r, 2, 0x62);
+    assert(held(r) == 2 && sophia_ss_state(&r->s) == SOPHIA_SS_READY);
+}
+
+static void pixels(void)
+{
+    struct rig r;
+    const uint8_t *a, *b, *c;
+    uint64_t id, ticket;
+    unsigned i, writes;
+
+    /* Two loans open, settled in reverse order. */
+    open_bars(&r);
+    assert(sf_r22_pixels_attach(&r.s, &px, sources, 3) == SOPHIA_9P_ARGUMENT);
+    assert(!sf_r22_pixels_fill(&px, 0x63) && sf_r22_pixels_offer(&px, 0x61) == SOPHIA_9P_ARGUMENT);
+    assert(sf_r22_pixels_fill(&px, 0x61) == memory[0] && !sf_r22_pixels_fill(&px, 0x61));
+    assert(sf_r22_pixels_fill(&px, 0x62) == memory[1]);
+    a = r.p.ring_bytes[0];
+    b = r.p.ring_bytes[1];
+    /* A read of SP2D holds no offer. */
+    r.p.hold_targets = 1;
+    r.s.files.r22.discovery_due = 1;
+    rig_run(&r, 4);
+    assert(r.p.targets_held && !sf_r22_session_may_ask(&r.s, 1));
+    assert(!sf_r22_pixels_offer(&px, 0x61) && sf_r22_pixels_offer(&px, 0x62) == SOPHIA_9P_BUSY);
+    rig_run(&r, 4);
+    assert(r.p.ring_writes == 1 && !sf_r22_pixels_offer(&px, 0x62));
+    rig_run(&r, 4);
+    assert(r.p.ring_writes == 2 && r.p.targets_held);
+    r.p.hold_targets = 0;
+    peer_answer_targets(&r.p);
+    rig_run(&r, 4);
+    assert(peer_get(a + 40, 8) == 1 && peer_get(b + 40, 8) == 2 && peer_get(a + 88, 8) == 1 &&
+           peer_get(b + 88, 8) == 2);
+    settle(&r, b);
+    assert(!sf_r22_pixels_picture(&px, 0x61) && !sf_r22_pixels_fill(&px, 0x61));
+    assert(sf_r22_pixels_picture(&px, 0x62)->loan.resource_id == 2);
+    settle(&r, a);
+    assert(sf_r22_pixels_picture(&px, 0x61)->loan.resource_id == 1);
+
+    /* A third picture waits for a return, and then uses the same id. */
+    c = lend(&r, &px, 0x61, 3, 1);
+    settle(&r, c);
+    assert(sf_r22_pixels_picture(&px, 0x61)->loan.resource_id == 3);
+    assert(!sf_r22_pixels_fill(&px, 0x61));
+    picture(&r, a, 0);
+    c = lend(&r, &px, 0x61, 1, 2);
+    settle(&r, c);
+
+    /* A popout of 2 MiB, in the source of its bar while the other source is lent. */
+    b = lend(&r, &px, 0x62, 4, 1);
+    assert(!popout(&r, 1024, 512, &id));
+    show(&r, 2, r.p.staged, 0x63, 1, 2);
+    answer(&r, r.p.staged, 1, 0, 0x63, 1);
+    take(&r, 1, id);
+    rig_run(&r, 8);
+    /* SP1R comes before the reply of the write. */
+    r.p.hold_ring = 1;
+    assert(sf_r22_pixels_fill(&px, 0x63) == memory[0]);
+    sf_r22_pixels_abort(&px, 0x63);
+    a = lend(&r, &px, 0x63, 5, 1);
+    assert(peer_get(a + 120, 4) * peer_get(a + 124, 4) * 4 == 2097152);
+    settle(&r, a);
+    assert(!sf_r22_pixels_fill(&px, 0x63) && sf_r22_pixels_picture(&px, 0x63));
+    r.p.hold_ring = 0;
+    peer_count(&r.p, r.p.ring_tag, 128);
+    rig_run(&r, 4);
+    c = lend(&r, &px, 0x63, 6, 1);
+    settle(&r, b);
+
+    /* It ends with one picture live and one loan open: each holds the next popout. */
+    targets[32] = 2;
+    peer_put(targets + 4, 168, 4);
+    r.p.targets_bytes = 168;
+    release_popout(&r, 0x63);
+    assert(held(&r) == 2 && popout(&r, 1024, 512, &id) == SOPHIA_9P_BUSY);
+    picture(&r, a, 0);
+    assert(popout(&r, 1024, 512, &id) == SOPHIA_9P_BUSY);
+    picture(&r, c, 4);
+    assert(popout(&r, 1024, 512, &id) == SOPHIA_9P_BUSY);
+    control(&r, c, R | CANCELLED);
+    rig_run(&r, 4);
+    assert(!popout(&r, 1024, 512, &id));
+    show(&r, 2, r.p.staged, 0x64, 1, 2);
+    answer(&r, r.p.staged, 1, 0, 0x64, 1);
+    take(&r, 1, id);
+    rig_run(&r, 8);
+    /* An accepted picture holds it until it has come back, and not until SP1R only. */
+    a = lend(&r, &px, 0x64, 5, 2);
+    settle(&r, a);
+    targets[32] = 2;
+    peer_put(targets + 4, 168, 4);
+    r.p.targets_bytes = 168;
+    release_popout(&r, 0x64);
+    assert(popout(&r, 1024, 512, &id) == SOPHIA_9P_BUSY);
+    picture(&r, a, 0);
+    assert(!popout(&r, 1024, 513, &id));
+    answer(&r, r.p.staged, 1, 0, 0x65, 1); /* one row more than max_resource_bytes */
+    rig_run(&r, 8);
+    assert(sophia_ss_state(&r.s) == SOPHIA_SS_FAILED && !sf_r22_pixels_fill(&px, 0x61));
+    rig_close(&r);
+
+    /* ESTALE on one source leaves the other running. EINVAL is told, and not sent again. */
+    open_bars(&r);
+    b = lend(&r, &px, 0x62, 1, 1);
+    r.p.ring_error[1] = 116;
+    (void)lend(&r, &px, 0x61, 2, 1);
+    assert(px.refused == 116 && !sf_r22_pixels_fill(&px, 0x61));
+    settle(&r, b);
+    r.p.ring_error[2] = 22;
+    (void)lend(&r, &px, 0x62, 2, 1);
+    rig_run(&r, 8);
+    assert(px.refused == 22 && r.p.ring_writes == 3);
+    /* Nor does an event that waits to be taken hold one. */
+    peer_published(&r.p, SOPHIA_SF_INDICATORS, 1, 0x401);
+    rig_run(&r, 4);
+    assert(!sf_r22_session_may_change(&r.s, 0x62));
+    (void)lend(&r, &px, 0x62, 2, 1);
+    assert(!px.refused && sophia_ss_state(&r.s) == SOPHIA_SS_READY);
+    rig_close(&r);
+
+    /* A bar that ends while it is painted: nothing is sent, and the source is free. */
+    open_bars(&r);
+    assert(sf_r22_pixels_fill(&px, 0x62));
+    assert(!ask(&r, 3, 0x62, &id, &ticket));
+    rig_run(&r, 8);
+    rig_ack(&r);
+    answer(&r, r.p.staged, 3, 0, 0x62, 1);
+    take(&r, 3, id);
+    writes = r.p.ring_writes;
+    assert(sf_r22_pixels_offer(&px, 0x62) == SOPHIA_9P_AGAIN);
+    assert(sf_r22_pixels_offer(&px, 0x62) == SOPHIA_9P_ARGUMENT);
+    rig_run(&r, 4);
+    assert(r.p.ring_writes == writes && !px.loans.last_number);
+    rig_close(&r);
+
+    /* A bar that changes while it is painted. Its older picture is not one of it now. */
+    open_bars(&r);
+    settle(&r, lend(&r, &px, 0x62, 1, 1));
+    assert(sf_r22_pixels_picture(&px, 0x62) && sf_r22_pixels_fill(&px, 0x62));
+    assert(!ask(&r, 2, 0x62, &id, &ticket));
+    rig_run(&r, 8);
+    rig_ack(&r);
+    show(&r, 1, r.p.staged, 0x62, 2, 1);
+    peer_put(targets + 40 + 64 + 8, 2, 8);
+    answer(&r, r.p.staged, 1, 0, 0x62, 2);
+    take(&r, 1, id);
+    rig_run(&r, 8);
+    assert(sf_r22_pixels_offer(&px, 0x62) == SOPHIA_9P_AGAIN && r.p.ring_writes == 1);
+    assert(!sf_r22_pixels_picture(&px, 0x62));
+    settle(&r, lend(&r, &px, 0x62, 2, 1));
+    assert(sf_r22_pixels_picture(&px, 0x62)->loan.row.height == 48);
+    rig_close(&r);
+
+    /* The picture of a popout holds no new bar. */
+    open_two(&r);
+    assert(!sf_r22_pixels_attach(&r.s, &px, sources, 3));
+    bar(&r, 1, 0x61);
+    assert(!popout(&r, 320, 200, &id));
+    show(&r, 1, r.p.staged, 0x63, 1, 2);
+    answer(&r, r.p.staged, 1, 0, 0x63, 1);
+    take(&r, 1, id);
+    rig_run(&r, 8);
+    settle(&r, lend(&r, &px, 0x63, 1, 1));
+    assert(!ask(&r, 1, 2, &id, &ticket));
+    rig_close(&r);
+
+    /* What ends the session: another error, a return of nothing, a short write, and a
+     * wrong count. */
+    for (i = 0; i < 3; i++) {
+        open_bars(&r);
+        r.p.ring_error[0] = i ? 0 : 5;
+        r.p.hold_ring = i == 2;
+        a = lend(&r, &px, 0x61, 1, 1);
+        if (i == 1)
+            picture(&r, a, 0);
+        if (i == 2) {
+            peer_count(&r.p, r.p.ring_tag, 127);
+            rig_run(&r, 4);
+        }
+        assert(sophia_ss_state(&r.s) == SOPHIA_SS_FAILED);
+        rig_close(&r);
+    }
+    open_two(&r);
+    assert(sf_r22_pixels_attach(&r.s, &px, sources, 2) == SOPHIA_9P_INVALID);
+    rig_run(&r, 2);
+    assert(sophia_ss_state(&r.s) == SOPHIA_SS_FAILED);
+    rig_close(&r);
+    /* No source: the same events. */
+    for (i = 0; i < 2; i++) {
+        uint8_t o[128] = {0};
+        peer_put(o + 8, PEER_EPOCH, 8);
+        peer_put(o + 16, 3, 8);
+        peer_put(o + 24, 3, 8);
+        peer_put(o + 32, 1, 8);
+        peer_put(o + 40, 1, 8);
+        peer_put(o + 48, 1, 8);
+        open_two(&r);
+        if (i)
+            control(&r, o, R);
+        else
+            picture(&r, o, 0);
+        rig_run(&r, 4);
+        assert(sophia_ss_state(&r.s) == SOPHIA_SS_FAILED);
+        rig_close(&r);
+    }
+}
+
 /* Only requests go out, and it hears no record of a later slice. */
 static void reads_only(void)
 {
@@ -1021,8 +1364,9 @@ int main(void)
     joining();
     discovery();
     requests();
+    pixels();
     reads_only();
     older_sessions();
-    puts("revision 22 session: offer, welcome, same facts, pin, reopen, refusals, joined feeds, discovery, requests, older sessions passed");
+    puts("revision 22 session: offer, welcome, same facts, pin, reopen, refusals, joined feeds, discovery, requests, pixels, older sessions passed");
     return 0;
 }

@@ -817,7 +817,22 @@ An image must fit `max_resource_bytes`, which the first Linux host sets to 2 MiB
 source of 4 MiB. Each grant makes one read of `SP2D` due.
 `src/tests/shell_r22_requests.tsv` is shared with the Rust SDK.
 
-The session refuses every other submission and ends on an event of a later slice. Input has no code yet, and pixels only the codecs of their frame records.
+`sf_r22_sources_parse` reads `SOPHIA_PIXEL_SOURCE_FDS`, one to three inherited descriptors
+in the order of their source numbers, and `sf_r22_sources_map` maps all of them or none.
+One file given twice is refused. `sf_r22_pixels_attach` gives the mappings to the session,
+which ends if their number is not `max_bar_sources`.
+
+Each source has its own loan. The caller names an allocation, paints the whole image and
+offers it, and the SDK picks the picture's id. A target is a source with a role, and has
+two ids for the whole connection. The next picture uses the lowest one that has come back.
+A bar and its popout take turns on one source. Files, events and `SP2D` reads hold no
+offer, but one offer is written at a time. ESTALE ends the offers of that allocation
+generation, and EINVAL and EAGAIN are told to the caller. No other popout can be asked for
+until the last loan of a popout has settled and its last picture has come back.
+`src/tests/shell_r22_names.tsv` is shared with the Rust SDK. Mapping needs Linux.
+
+The session refuses every other submission and ends on an event of a later slice. Input
+has no code yet, and streams only the codecs of their frame records.
 
 `src/r22/allocation.c` holds the codecs of `AllocationRequest` and
 `AllocationResult` with `binding_generation`, 176 and 208 bytes with the

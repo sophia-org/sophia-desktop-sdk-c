@@ -1,5 +1,6 @@
 /* Reading output-bindings at draft shell revision 22. See session.h. */
 #include "session.h"
+#include "pixels.h"
 #include "../shell_files/session_internal.h"
 #include "../shell_session/internal.h"
 
@@ -45,6 +46,8 @@ int sf_r22_bar_heard(struct sophia_sf_client *c, const struct sophia_sf_record *
     const int begun = c->r22.client.sources != 0; /* Limits was read */
     if (r->header.kind == SOPHIA_SF_OBJECT_PUBLISHED)
         return begun ? sf_r22_client_announced(&c->r22.client, c->event_bytes, n) : 0;
+    if (r->header.kind == SOPHIA_SF_RESOURCE_STATUS || r->header.kind == SOPHIA_SF_RESOURCE_RELEASED)
+        return sf_r22_pixels_event(c->r22.pixels, c->event_bytes, n, r->header.sequence);
     if (r->header.kind != SOPHIA_SF_ALLOCATION_RESULT)
         return 0;
     /* Nothing can be asked for before Limits. */
@@ -116,7 +119,9 @@ int sf_r22_bar_event_allowed(const struct sophia_sf_record *r)
     const uint16_t object = r->value.object_published.object_kind;
     if (r->header.kind != SOPHIA_SF_OBJECT_PUBLISHED)
         return (r->header.kind >= SOPHIA_SF_NEGOTIATED && r->header.kind <= SOPHIA_SF_SUBMITTED) ||
-               r->header.kind == SOPHIA_SF_ALLOCATION_RESULT;
+               r->header.kind == SOPHIA_SF_ALLOCATION_RESULT ||
+               r->header.kind == SOPHIA_SF_RESOURCE_STATUS ||
+               r->header.kind == SOPHIA_SF_RESOURCE_RELEASED;
     /* Limits never changes, so no host announces it. */
     return object == SOPHIA_SF_OUTPUTS || object == SOPHIA_SF_INDICATORS ||
            object == SF_R22_OUTPUT_BINDINGS;
@@ -159,6 +164,8 @@ int sf_r22_bar_drive(struct sophia_sf_client *c)
     static const char *const name = "pixel-pull-v1";
     struct sophia_9p_handle *op = &c->r22.pull_op.handle;
     int r;
+    if (c->r22.pixels && (r = sf_r22_pixels_drive(c->r22.pixels)) != 0)
+        return r;
     if (!c->have_limits || c->r22.pull_op.active)
         return 0;
     if (c->r22.pull_stage == PULL_WALK)
@@ -246,6 +253,10 @@ int sf_r22_session_request(struct sophia_ss *s, const struct sophia_sf_allocatio
     /* In a queue a newer publication could overtake it. Only a release may wait there. */
     if (!ss_room(s, sizeof(b)) ||
         (want->operation != 3 && (!settled(s) || s->queued || s->flight || s->files.submit_stage)))
+        return SOPHIA_9P_BUSY;
+    /* A pair of destinations has one popout until its last picture has come back. */
+    if (want->operation == 1 && want->role == SF_R22_POPOUT && s->files.r22.pixels &&
+        sf_r22_loans_popout(&s->files.r22.pixels->loans))
         return SOPHIA_9P_BUSY;
     q = &s->files.r22.requests;
     r = sf_r22_requests_make(q, &s->files.r22.client, want, binding_generation, b);

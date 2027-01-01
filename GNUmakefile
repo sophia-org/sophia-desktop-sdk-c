@@ -67,7 +67,7 @@ $(BUILD)/shell_r22_discovery_test: src/r22/discovery.c src/r22/discovery.h
 $(BUILD)/shell_r22_frame_test: src/r22/frame.c src/r22/frame.h src/r22/bindings.h src/tests/shell_r22_frames.tsv
 $(BUILD)/shell_r22_matching_test: LDLIBS += src/r22/bindings.c src/r22/discovery.c
 $(BUILD)/shell_r22_matching_test: src/r22/matching.c src/r22/matching.h src/r22/bindings.c src/r22/bindings.h src/r22/discovery.c src/r22/discovery.h src/tests/shell_r22_matching.tsv
-$(BUILD)/shell_r22_loans_test: src/r22/loans.c src/r22/loans.h src/r22/record.h src/r22/matching.h src/r22/selection.h src/tests/shell_r22_loan_records.tsv src/tests/shell_r22_loans.tsv
+$(BUILD)/shell_r22_loans_test: src/r22/loans.c src/r22/loans.h src/r22/record.h src/r22/matching.h src/r22/selection.h src/tests/shell_r22_loan_records.tsv src/tests/shell_r22_loans.tsv src/tests/shell_r22_names.tsv
 $(BUILD)/shell_r22_record_test: LDLIBS += src/r22/bindings.c src/r22/discovery.c src/r22/matching.c src/r22/loans.c
 $(BUILD)/shell_r22_record_test: $(wildcard src/r22/*.c src/r22/*.h) src/tests/shell_r22_records.tsv
 $(BUILD)/shell_r22_client_test: LDLIBS += src/r22/allocation.c src/r22/bindings.c src/r22/discovery.c src/r22/matching.c src/r22/record.c src/r22/loans.c
@@ -353,8 +353,11 @@ $(BUILD)/application_pull_test: src/tests/application_client_test.c src/tests/ap
 
 ifeq ($(OUTPUT_BAR),1)
 .PHONY: check-output-bar
-check-output-bar: $(BUILD)/r22_session_test
+check-output-bar: $(BUILD)/r22_session_test $(BUILD)/r22_sources_test
 	$(BUILD)/r22_session_test
+	$(BUILD)/r22_sources_test
+$(BUILD)/r22_sources_test: src/tests/r22_sources_test.c src/r22/sources.h $(LIBRARIES)
+	$(CC) $(CPPFLAGS) $(CFLAGS) -UNDEBUG $< -L$(BUILD) -lsophia-desktop -lsophia-9p -o $@
 $(BUILD)/r22_session_test: src/tests/r22_session_test.c src/tests/shell_session_peer.h src/tests/shell_r22_objects.tsv $(LIBRARIES)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -UNDEBUG $< -L$(BUILD) -lsophia-desktop -lsophia-9p -o $@
 endif
