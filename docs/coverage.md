@@ -1077,9 +1077,11 @@ overlay, role 4, only with `CONTENT_OVERLAY`, and a nonzero `opening_event_id`
 only to acquire a popout when both `NAMED_OPENINGS` and `POPOUT_KEYS` were
 selected. `NamedOpenings`, kind 5 and its `ActionAck`, which has an `action_id`
 and no target, need `NAMED_OPENINGS`. Another check says whether an ack answers
-the pending opening. A separate check applies the rule that a number means one
-name for the whole connection. How often a list takes effect is left to
-Session.
+the pending opening. A tracker for a client adds one pending opening to what
+revision 20 keeps of the pointer and held actions. An opening needs no hover
+and changes no pointer state. A separate check applies the rule that a number
+means one name for the whole connection. How often a list takes effect is left
+to Session.
 
 These have no codec yet: `TAKES_KEYS`, the key lease and the overlay's part of
 a commit. No client here can offer the revision, and no admin version 2 command
@@ -1089,7 +1091,8 @@ The codecs are in `src/r21/`. Only their tests contain them; no library does.
 `shell_r21_selection.tsv`, `shell_r21_allocations.tsv`,
 `shell_r21_openings.tsv` and `shell_r21_action_acks.tsv` in `src/tests/` hold
 166, 148, 168 and 116 cases, written without either codec and shared byte for
-byte with the Rust SDK.
+byte with the Rust SDK. `shell_r21_traces.tsv` beside them has 47 traces of the
+tracker, also shared.
 
 ## Shell revision 20, selection, Limits, scenes and pointer records
 
