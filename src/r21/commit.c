@@ -43,7 +43,8 @@ int sf_r21_commit_encode(void *dst, size_t capacity, const struct sf_r21_limits 
         old[i] = targets[i];
         old[i].flags &= ~SF_R21_TAKES_KEYS;
     }
-    status = sf_r20_commit_encode(dst, capacity, &limits->base, commit, old, count, written);
+    status = sf_r20_commit_encode(dst, capacity, &limits->base, commit, count ? old : NULL, count,
+                                  written);
     if (status)
         return status;
     at = ROWS_AT + commit->value.commit.candidate.surface_count * 96u + FLAGS_AT;

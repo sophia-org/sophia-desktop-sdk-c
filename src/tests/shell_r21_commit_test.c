@@ -170,6 +170,13 @@ static void by_hand(void)
         assert(t[i].flags == (i % 2 ? SF_R21_TAKES_KEYS : 0));
     assert(r.value.commit.has_retire && r.value.commit.retire.resource_id == 5);
 
+    /* No targets and no array. The shared rows pass an array. */
+    assert(!sf_r21_commit_encode(b, MAX, &with, &r, NULL, 0, &n));
+    assert(!sf_r21_commit_decode(b, n, &with, &changed, t, &i) && !i);
+    assert(!memcmp(&changed.value.commit.candidate, &r.value.commit.candidate,
+                   sizeof(r.value.commit.candidate)));
+    assert(!sf_r21_commit_decode(full.b, full.n, &with, &r, t, &n) && n == 128);
+
     t[128] = t[127];
     assert(sf_r21_commit_encode(b, MAX, &with, &r, t, 129, &m) == -1);
     assert(sf_r21_commit_encode(b, MAX, &few, &r, t, 2, &m) == SF_R20_OVER_LIMITS);
