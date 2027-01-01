@@ -7,7 +7,7 @@
  * "r22 dismiss OUTPUT" and "r22 popout OUTPUT". */
 #ifndef SOPHIA_EXAMPLE_BARS_H
 #define SOPHIA_EXAMPLE_BARS_H
-#include "r22/pixels.h"
+#include "sophia_shell_output_bar.h"
 
 enum { BARS_HEIGHT = 24, BARS_POPOUT_WIDTH = 200, BARS_POPOUT_HEIGHT = 120 };
 
@@ -16,14 +16,15 @@ struct bars_bar {
     uint64_t request;   /* the unanswered request for the bar, or 0 */
     uint32_t reserve, tone, repaints;
     uint8_t painted, ready, with_popout; /* with_popout: the scene in flight shows it */
+    uint64_t filling;     /* the allocation that `filled` is for */
     uint8_t filled, lent; /* the role whose picture is painted, and then lent */
     uint8_t owed; /* Session cancelled the frame with the newest picture: a click shows it */
     uint8_t cancelled;    /* loans of this bar that Session cancelled since the last picture */
 };
 struct bars {
     struct sophia_ss *session;
-    struct sf_r22_pixels px;
-    struct bars_bar bar[SF_R22_MAX_SOURCES]; /* by source */
+    struct sophia_ob *px;
+    struct bars_bar bar[SOPHIA_OB_MAX_SOURCES]; /* by source */
     struct {
         uint64_t allocation, request;
         uint64_t binding; /* that it was asked for on: its source may have another by now */
@@ -36,7 +37,7 @@ struct bars {
         uint64_t generation, qid;
         int due;
     } objects[SOPHIA_SF_OBJECT_KINDS + 1];
-    int fetching;
+    int fetching, granted; /* granted: ever, on this connection */
 };
 
 /* The whole picture of a bar in this tone, or of a popout, for a source from 1 to 3: rows of

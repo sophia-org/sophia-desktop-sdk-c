@@ -1,7 +1,7 @@
 #ifndef SOPHIA_R22_SESSION_H
 #define SOPHIA_R22_SESSION_H
-/* Private trial of a bar on every output, built only with OUTPUT_BAR=1. No Sophia
- * host offers draft shell revision 22 yet.
+/* Private trial of a bar on every output, built only with OUTPUT_BAR=1.
+ * Programs use ../output_bar/sophia_shell_output_bar.h.
  *
  * Open an attached bar session with sf_r22_session_hello. Any other answer than
  * the exact revision 22 welcome ends it. It submits allocation requests only,

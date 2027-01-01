@@ -68,6 +68,10 @@ const struct sf_r22_stream *sf_r22_pixels_stream(const struct sf_r22_pixels *,
  * Answers a held Action: disposition 1 consumed, 2 stale. */
 int sf_r22_pixels_answer(struct sf_r22_pixels *, uint64_t event_id, uint16_t disposition,
                          uint64_t *ticket);
+/* After that answer, if it was 1: asks for the action of the indicator that was clicked. See
+ * sf_r22_input_activate. AGAIN: no such Action. IndicatorActivationOutcome tells how it went. */
+int sf_r22_pixels_activate(struct sf_r22_pixels *, uint64_t event_id,
+                           uint64_t snapshot_generation, uint64_t *ticket);
 /* A PointerAck for every pointer record of one kind so far. Call until AGAIN. */
 int sf_r22_pixels_ack(struct sf_r22_pixels *, uint64_t *ticket);
 /* The current event if it is a pointer record, else NULL. */

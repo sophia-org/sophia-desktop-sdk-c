@@ -11,6 +11,9 @@ struct sf_r22_input {
     struct sf_r20_limits limits;
     struct sf_r20_pointer_state state;
     struct sf_r20_pointer pointer; /* the last pointer record */
+    /* The last Actions of kind 1 that were answered as consumed, and not activated yet. */
+    struct sophia_sf_action consumed[SF_R20_MAX_ACTIONS];
+    uint32_t consumed_count;
 };
 
 /* Takes the decoded Limits. Their pointer grants are 0 if TARGET_POINTER was not selected. */
@@ -32,6 +35,11 @@ int sf_r22_input_event(struct sf_r22_input *, const struct sf_r22_client *,
  * Disposition 1 is consumed and 2 stale. An Action is held until it is answered or cancelled. */
 int sf_r22_input_answer(struct sf_r22_input *, struct sf_r22_streams *, uint64_t event_id,
                         uint16_t disposition, void *out, size_t room, size_t *written);
+/* An IndicatorActivate for a consumed Action on an indicator: target_id is the indicator.
+ * Once for each, after its answer. Session refuses it as stale after the Action's deadline.
+ * `snapshot_generation` is that of the Indicators which the caller has read. */
+int sf_r22_input_activate(struct sf_r22_input *, struct sf_r22_streams *, uint64_t event_id,
+                          uint64_t snapshot_generation, void *out, size_t room, size_t *written);
 /* Every pointer record of one kind so far. Call until -1. */
 int sf_r22_input_ack(struct sf_r22_input *, struct sf_r22_streams *, void *out, size_t room,
                      size_t *written);

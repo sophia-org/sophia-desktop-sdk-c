@@ -3,10 +3,11 @@
 #include "bars.h"
 #include <stdarg.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
 
-enum { BAR = 1, POPOUT = 2 };
+enum { BAR = SOPHIA_OB_BAR, POPOUT = SOPHIA_OB_POPOUT };
 enum { CREATE = 1, RELEASE = 3 };
 enum { GRANTED = 1, REFUSED = 2, INVALIDATED = 4 };
 enum { ACCEPTED = 2 };
@@ -55,45 +56,45 @@ void bars_paint(uint8_t *to, uint32_t source, int popout, uint32_t tone, uint32_
 
 int bars_start(struct bars *b, struct sophia_ss *s, uint8_t *const *sources, uint32_t count)
 {
+    static void *storage; /* for the one session of this program */
+    const size_t bytes = sophia_ob_storage_bytes();
     memset(b, 0, sizeof(*b));
     b->session = s;
-    return sf_r22_pixels_attach(s, &b->px, sources, count)
+    if (!storage && !(storage = malloc(bytes)))
+        return fail("no memory");
+    return sophia_ob_attach(&b->px, s, sources, count, storage, bytes)
                ? fail("the sources are not those that Session grants")
                : 0;
 }
 
-static const struct sf_r22_client *client(const struct bars *b)
+/* What is held on this binding: its bar or its popout. */
+static int held(const struct bars *b, uint64_t binding, uint32_t role)
 {
-    return sf_r22_session_client(b->session);
+    struct sophia_ob_target t;
+    return sophia_ob_held(b->px, binding, role, &t);
 }
 
-/* What is held on this binding: its bar or its popout. */
-static const struct sf_r22_target *held(const struct bars *b, uint64_t binding, uint32_t role)
+static int same(struct sophia_ob_name a, struct sophia_ob_name b)
 {
-    const struct sf_r22_client *c = client(b);
-    uint32_t i;
-    for (i = 0; c && i < c->held_count; i++)
-        if (c->held[i].binding_generation == binding && c->held[i].role == role)
-            return &c->held[i];
-    return NULL;
+    return a.id == b.id && a.generation == b.generation;
 }
 
 /* Still Bound, as far as the files that were read and announced say? Otherwise what
  * Session refuses for it is no error. */
 static int bound(const struct bars *b, uint64_t binding)
 {
-    const struct sf_r22_client *c = client(b);
+    struct sophia_ob_binding v;
     uint32_t i;
-    for (i = 0; c && !sf_r22_client_to_read(c) && i < c->bindings.count; i++)
-        if (c->bindings.rows[i].binding_generation == binding)
-            return c->bindings.rows[i].state == SF_R22_BOUND;
+    for (i = 0; sophia_ob_current(b->px) && sophia_ob_get_binding(b->px, i, &v); i++)
+        if (v.binding_generation == binding)
+            return v.state == SOPHIA_OB_BOUND;
     return 0;
 }
 
 static uint32_t with_binding(const struct bars *b, uint64_t binding)
 {
     uint32_t i;
-    for (i = 0; i < SF_R22_MAX_SOURCES; i++)
+    for (i = 0; i < SOPHIA_OB_MAX_SOURCES; i++)
         if (binding && b->bar[i].binding == binding)
             return i + 1;
     return 0;
@@ -130,8 +131,8 @@ static int check_tickets(struct bars *b)
 /* Returns 1 when the answer must wait for room. */
 static int action(struct bars *b, const struct sophia_sf_action *a)
 {
-    const struct sf_r22_stream *v;
-    const struct sf_r22_target *t;
+    struct sophia_ob_stream v;
+    struct sophia_ob_target t;
     uint32_t i = 0;
     uint64_t ticket;
     int known = 0, sent;
@@ -140,15 +141,15 @@ static int action(struct bars *b, const struct sophia_sf_action *a)
     if (a->kind == 2)
         known = b->popout.allocation && b->popout.allocation == a->allocation_id;
     else
-        for (i = 0; i < SF_R22_MAX_SOURCES && !known; i++) {
-            t = held(b, b->bar[i].binding, BAR);
-            v = sf_r22_pixels_stream(&b->px, b->bar[i].binding);
-            known = t && v && v->shown[0].id && t->allocation_id == a->allocation_id &&
-                    t->allocation_generation == a->allocation_generation && a->kind == 1 &&
+        for (i = 0; i < SOPHIA_OB_MAX_SOURCES && !known; i++) {
+            known = sophia_ob_held(b->px, b->bar[i].binding, BAR, &t) &&
+                    sophia_ob_get_stream(b->px, b->bar[i].binding, &v) && v.shown[0].id &&
+                    t.allocation_id == a->allocation_id &&
+                    t.allocation_generation == a->allocation_generation && a->kind == 1 &&
                     (a->target_id == 1 || a->target_id == 2) && a->target_generation == 1 &&
                     a->action_id == a->target_id;
         }
-    sent = sf_r22_pixels_answer(&b->px, a->event_id, known ? 1 : 2, &ticket);
+    sent = sophia_ob_answer(b->px, a->event_id, known, &ticket);
     if (sent == SOPHIA_9P_AGAIN) /* a cancel has crossed */
         return 0;
     sent = took(b, sent, &ticket);
@@ -176,11 +177,13 @@ static int action(struct bars *b, const struct sophia_sf_action *a)
 static int allocated(struct bars *b, const struct sophia_sf_allocation_result *a)
 {
     uint32_t i;
+    if (a->status == GRANTED)
+        b->granted = 1;
     if (a->status == INVALIDATED) {
         if (a->allocation_id == b->popout.allocation)
             b->popout.closing = b->popout.ended = 1;
         else
-            for (i = 0; i < SF_R22_MAX_SOURCES; i++)
+            for (i = 0; i < SOPHIA_OB_MAX_SOURCES; i++)
                 if (bound(b, b->bar[i].binding) && !held(b, b->bar[i].binding, BAR) &&
                     b->bar[i].painted)
                     return fail("Session took back a bar");
@@ -196,7 +199,7 @@ static int allocated(struct bars *b, const struct sophia_sf_allocation_result *a
             return fail("Session refused a popout");
         return 0;
     }
-    for (i = 0; i < SF_R22_MAX_SOURCES; i++)
+    for (i = 0; i < SOPHIA_OB_MAX_SOURCES; i++)
         if (b->bar[i].request == a->allocation_request_id) {
             b->bar[i].request = 0;
             b->bar[i].reserve = a->pixel_height < a->allowed_reservation_extent
@@ -225,20 +228,20 @@ static int not_lent(struct bars *b, uint32_t source, uint32_t role, int normal)
 static int status(struct bars *b, const struct sophia_sf_resource_status *v)
 {
     uint32_t i;
-    for (i = 0; i < SF_R22_MAX_SOURCES; i++) {
-        const struct sf_r22_loan *l = &b->px.loans.slots[i].loan;
-        if (!b->bar[i].lent || l->resource_id != v->resource_id ||
-            l->resource_generation != v->resource_generation)
+    for (i = 0; i < SOPHIA_OB_MAX_SOURCES; i++) {
+        struct sophia_ob_loan l;
+        if (!b->bar[i].lent || !sophia_ob_get_loan(b->px, i + 1, &l) ||
+            l.name.id != v->resource_id || l.name.generation != v->resource_generation)
             continue;
         if (v->status != ACCEPTED) {
-            if (l->row.role == BAR && v->reason == CANCELLED) {
+            if (l.role == BAR && v->reason == CANCELLED) {
                 b->bar[i].painted = 0; /* the repaint is still owed */
                 b->bar[i].cancelled++;
             }
-            return not_lent(b, i + 1, l->row.role, v->reason == CANCELLED);
+            return not_lent(b, i + 1, l.role, v->reason == CANCELLED);
         }
         b->bar[i].lent = 0;
-        if (l->row.role == BAR)
+        if (l.role == BAR)
             b->bar[i].cancelled = 0;
         return 0;
     }
@@ -252,10 +255,11 @@ static int outcome(struct bars *b, const struct sophia_sft_outcome *o)
     if (!i || o->candidate.kind == PREPARED)
         return 0;
     if (o->candidate.kind != PRESENTED) {
-        const struct sf_r22_stream *s = sf_r22_pixels_stream(&b->px, v->binding);
+        struct sophia_ob_stream s;
         /* Only the bar was to change. A lock does this, and nothing tells of its end, so
          * another frame has to wait for a click. */
-        if (o->candidate.reason == CANCELLED && !v->with_popout && s && !s->shown[1].id) {
+        if (o->candidate.reason == CANCELLED && !v->with_popout &&
+            sophia_ob_get_stream(b->px, v->binding, &s) && !s.shown[1].id) {
             v->owed = 1;
             return 0;
         }
@@ -300,11 +304,12 @@ static int event(struct bars *b, const struct sophia_sf_record *e)
         return outcome(b, &e->value.frame.outcome);
     case SOPHIA_SFT_REFUSED:
         /* A commit that crossed the end of its stream goes again on the next one. */
-        for (i = 0; i < SF_R22_MAX_SOURCES; i++) {
-            const struct sf_r22_stream *v = sf_r22_pixels_stream(&b->px, b->bar[i].binding);
-            if (v && v->frame.key.stream_id == e->value.frame.refused.stream_id &&
+        for (i = 0; i < SOPHIA_OB_MAX_SOURCES; i++) {
+            struct sophia_ob_stream v;
+            if (sophia_ob_get_stream(b->px, b->bar[i].binding, &v) &&
+                v.stream_id == e->value.frame.refused.stream_id &&
                 (e->value.frame.refused.request_kind != SOPHIA_SFT_COMMIT ||
-                 v->frame.state == SOPHIA_SS_FRAME_OPEN) &&
+                 v.open) &&
                 bound(b, b->bar[i].binding))
                 return fail("Session refused a frame");
         }
@@ -348,7 +353,7 @@ static int request(struct bars *b, const struct sophia_sf_allocation_request *wa
                    uint64_t binding, uint64_t *id)
 {
     uint64_t ticket, given;
-    const int r = took(b, sf_r22_session_request(b->session, want, binding, &given, &ticket),
+    const int r = took(b, sophia_ob_request(b->px, want, binding, &given, &ticket),
                        &ticket);
     if (r > 0)
         *id = given;
@@ -357,41 +362,42 @@ static int request(struct bars *b, const struct sophia_sf_allocation_request *wa
 
 static int ask_bar(struct bars *b, struct bars_bar *v)
 {
-    const struct sf_r22_client *c = client(b);
+    const struct sophia_sf_outputs *outputs = sophia_ob_outputs(b->px);
     struct sophia_sf_allocation_request want = {
         .transaction = 1, .operation = CREATE, .role = BAR, .edge = 1,
         .desired_height = BARS_HEIGHT};
     uint32_t i;
-    if (!sf_r22_session_may_ask(b->session, v->binding))
+    if (!sophia_ob_may_ask(b->px, v->binding))
         return 0;
     /* This read of SP2D came before any grant. */
-    if (!c->highest_allocation && (!c->have_record || c->record.discovery.count))
+    if (!b->granted && sophia_ob_pixel_targets(b->px))
         return fail("Session shows targets that nobody asked for");
-    for (i = 0; i < c->outputs.output_count; i++)
-        if (c->outputs.outputs[i].output_id == v->output)
-            want.desired_width = c->outputs.outputs[i].local_width;
+    for (i = 0; outputs && i < outputs->output_count; i++)
+        if (outputs->outputs[i].output_id == v->output)
+            want.desired_width = outputs->outputs[i].local_width;
     return request(b, &want, v->binding, &v->request);
 }
 
 static int ask_popout(struct bars *b)
 {
     const struct bars_bar *v = &b->bar[b->wish - 1];
-    const struct sf_r22_target *t = held(b, v->binding, BAR);
-    const struct sf_r22_stream *s = sf_r22_pixels_stream(&b->px, v->binding);
+    struct sophia_ob_target t;
+    struct sophia_ob_stream s;
     struct sophia_sf_allocation_request want = {
         .transaction = 1, .operation = CREATE, .role = POPOUT, .edge = 1,
         .desired_width = BARS_POPOUT_WIDTH, .desired_height = BARS_POPOUT_HEIGHT};
     int r;
-    if (!t || !s || !s->shown[0].id) { /* its bar has gone */
+    if (!sophia_ob_held(b->px, v->binding, BAR, &t) ||
+        !sophia_ob_get_stream(b->px, v->binding, &s) || !s.shown[0].id) { /* its bar has gone */
         b->wish = 0;
         return 1;
     }
-    if (s->next[0].id) /* the epoch must be the one on screen */
+    if (s.next[0].id) /* the epoch must be the one on screen */
         return 0;
-    want.parent_id = t->allocation_id;
-    want.parent_presentation_epoch = s->presentation_epoch;
-    want.anchor_width = (uint32_t)t->width;
-    want.anchor_height = (uint32_t)t->height;
+    want.parent_id = t.allocation_id;
+    want.parent_presentation_epoch = s.presentation_epoch;
+    want.anchor_width = t.width;
+    want.anchor_height = t.height;
     r = request(b, &want, 0, &b->popout.request);
     if (r > 0) {
         b->popout.binding = v->binding;
@@ -405,17 +411,16 @@ static int close_popout(struct bars *b)
 {
     const struct sophia_sf_allocation_request want = {
         .transaction = 1, .operation = RELEASE, .prior_id = b->popout.allocation};
-    const struct sf_r22_stream *s = sf_r22_pixels_stream(&b->px, b->popout.binding);
+    struct sophia_ob_stream s;
+    struct sophia_ob_picture p = {{0, 0}, 0, 0, 0, 0, 0, 0};
     uint64_t ticket;
-    uint32_t i;
-    if ((s && (s->shown[1].id || s->next[1].id)) || b->popout.request)
+    if ((sophia_ob_get_stream(b->px, b->popout.binding, &s) && (s.shown[1].id || s.next[1].id)) ||
+        b->popout.request)
         return 0;
-    for (i = 0; i < b->px.loans.picture_count; i++) {
-        const struct sf_r22_picture *p = &b->px.loans.pictures[i];
-        if (p->live && !p->retiring && p->loan.row.role == POPOUT)
-            return took(b, sf_r22_pixels_retire(&b->px, p->loan.resource_id, &ticket), &ticket);
-    }
-    if (sf_r22_loans_popout(&b->px.loans))
+    while (sophia_ob_next_picture(b->px, p.name.id, &p))
+        if (!p.retiring && p.role == POPOUT)
+            return took(b, sophia_ob_retire(b->px, p.name.id, &ticket), &ticket);
+    if (sophia_ob_popout_busy(b->px))
         return 0;
     if (!b->popout.ended)
         return request(b, &want, 0, &b->popout.request);
@@ -427,46 +432,46 @@ static int close_popout(struct bars *b)
 static int show(struct bars *b, uint32_t source)
 {
     struct bars_bar *v = &b->bar[source - 1];
-    const struct sf_r22_stream *s = sf_r22_pixels_stream(&b->px, v->binding);
-    const struct sf_r22_target *t = held(b, v->binding, BAR);
-    const struct sf_r22_picture *p = t ? sf_r22_pixels_picture(&b->px, t->allocation_id) : NULL;
+    struct sophia_ob_stream s;
+    struct sophia_ob_target t;
+    struct sophia_ob_picture p;
+    const int streams = sophia_ob_get_stream(b->px, v->binding, &s);
     const int mine = b->popout.binding == v->binding && b->popout.allocation;
-    const struct sf_r22_picture *q =
-        mine && !b->popout.closing ? sf_r22_pixels_picture(&b->px, b->popout.allocation) : NULL;
-    struct sf_r22_scene scene = {.binding_generation = v->binding,
-                                 .reservation_extent = v->reserve, .count = 2};
-    struct sf_r20_target targets[2] = {{{0}, 0}, {{0}, 0}};
+    struct sophia_ob_scene scene = {.binding_generation = v->binding,
+                                    .reservation_extent = v->reserve, .area_count = 2};
+    struct sophia_ob_area areas[2] = {{{0}, 0}, {{0}, 0}};
     uint64_t ticket;
     uint32_t i;
     int r;
     /* A popout that is asked for names what the bar shows now. */
-    if (!t || (s && s->next[0].id) ||
+    if (!sophia_ob_held(b->px, v->binding, BAR, &t) || (streams && s.next[0].id) ||
         (b->popout.request && !b->popout.allocation && b->popout.binding == v->binding))
         return 0;
-    if (mine && b->popout.closing && s && s->shown[1].id)
-        scene.change = SF_R22_CHANGE_LEAVE;
-    else if (p && !v->owed && (!s || p->loan.resource_id != s->shown[0].id ||
-                               p->loan.resource_generation != s->shown[0].generation))
-        scene.change = SF_R22_CHANGE_BAR;
-    else if (q && s && !s->shown[1].id)
-        scene.change = SF_R22_CHANGE_POPOUT;
+    if (mine && b->popout.closing && streams && s.shown[1].id)
+        scene.change = SOPHIA_OB_HIDE_POPOUT;
+    else if (!v->owed && sophia_ob_newest(b->px, t.allocation_id, &p) &&
+             (!streams || !same(p.name, s.shown[0])))
+        scene.change = SOPHIA_OB_SHOW_BAR;
+    else if (mine && !b->popout.closing && streams && !s.shown[1].id &&
+             sophia_ob_newest(b->px, b->popout.allocation, &p))
+        scene.change = SOPHIA_OB_SHOW_POPOUT;
     else
         return 0;
     /* Session closes a stream that idles, so open one when a frame is ready. */
-    if (!s || s->frame.state == SOPHIA_SS_FRAME_CLOSED)
-        return took(b, sf_r22_pixels_open(&b->px, v->binding, &ticket), &ticket);
-    if (!s->frame.credit)
+    if (!streams || s.closed)
+        return took(b, sophia_ob_open(b->px, v->binding, &ticket), &ticket);
+    if (!s.credit)
         return 0;
     for (i = 0; i < 2; i++) {
-        const uint32_t half = (uint32_t)t->width / 2;
-        targets[i].target = (struct sophia_sf_content_target){
+        const uint32_t half = t.width / 2;
+        areas[i].target = (struct sophia_sf_content_target){
             0, 1, i + 1, 1, i + 1, i ? (int32_t)half : 0, 0,
-            i ? (uint32_t)t->width - half : half, (uint32_t)t->height};
+            i ? t.width - half : half, t.height};
     }
-    scene.targets = targets;
-    r = took(b, sf_r22_pixels_commit(&b->px, &scene, &ticket), &ticket);
+    scene.areas = areas;
+    r = took(b, sophia_ob_commit(b->px, &scene, &ticket), &ticket);
     if (r > 0)
-        v->with_popout = s->next[1].id != 0;
+        v->with_popout = sophia_ob_get_stream(b->px, v->binding, &s) && s.next[1].id;
     return r;
 }
 
@@ -474,30 +479,34 @@ static int show(struct bars *b, uint32_t source)
 static int draw(struct bars *b, uint32_t source)
 {
     struct bars_bar *v = &b->bar[source - 1];
-    const struct sf_r22_target *t = held(b, v->binding, BAR);
-    const struct sf_r22_stream *s = sf_r22_pixels_stream(&b->px, v->binding);
-    const struct sf_r22_picture *p = t ? sf_r22_pixels_picture(&b->px, t->allocation_id) : NULL;
+    struct sophia_ob_target t;
+    struct sophia_ob_stream s;
+    struct sophia_ob_picture p;
+    const int has_bar = sophia_ob_held(b->px, v->binding, BAR, &t);
     const int popout = b->popout.binding == v->binding && b->popout.allocation && !b->popout.closing &&
                        !b->popout.painted;
     /* One repaint at a time, so that each of them is seen. */
     const int bar = (!v->painted && v->cancelled < TRIES &&
                      (!v->cancelled || bound(b, v->binding))) ||
-                    (v->painted && v->repaints && s && p && p->loan.resource_id == s->shown[0].id &&
-                     p->loan.resource_generation == s->shown[0].generation && !s->next[0].id);
+                    (v->painted && v->repaints && has_bar &&
+                     sophia_ob_get_stream(b->px, v->binding, &s) &&
+                     sophia_ob_newest(b->px, t.allocation_id, &p) && same(p.name, s.shown[0]) &&
+                     !s.next[0].id);
     uint32_t role = v->filled;
     uint8_t *pixels;
     int r;
     if (role && !held(b, v->binding, role)) { /* it ended before its picture could go */
-        sf_r22_pixels_abort(&b->px, b->px.filling[source - 1].allocation_id);
+        sophia_ob_abort(b->px, v->filling);
         v->filled = 0;
         return 1;
     }
-    if (!t || v->lent || (!role && !popout && !bar))
+    if (!has_bar || v->lent || (!role && !popout && !bar))
         return 0;
     if (!role) {
         role = popout ? POPOUT : BAR;
-        t = held(b, v->binding, role);
-        pixels = t ? sf_r22_pixels_fill(&b->px, t->allocation_id) : NULL;
+        pixels = sophia_ob_held(b->px, v->binding, role, &t)
+                     ? sophia_ob_fill(b->px, t.allocation_id)
+                     : NULL;
         if (!pixels) /* no row in SP2D yet, or no name has come back */
             return 0;
         if (role == POPOUT)
@@ -508,12 +517,11 @@ static int draw(struct bars *b, uint32_t source)
         }
         if (role == BAR)
             v->painted = 1;
-        bars_paint(pixels, source, role == POPOUT, v->tone, (uint32_t)t->width,
-                   (uint32_t)t->height);
+        bars_paint(pixels, source, role == POPOUT, v->tone, t.width, t.height);
+        v->filling = t.allocation_id;
         v->filled = (uint8_t)role;
     }
-    t = held(b, v->binding, role);
-    r = sf_r22_pixels_offer(&b->px, t->allocation_id);
+    r = sophia_ob_offer(b->px, v->filling);
     if (r == SOPHIA_9P_BUSY)
         return 0;
     v->filled = 0;
@@ -533,28 +541,28 @@ static int draw(struct bars *b, uint32_t source)
 /* 1 if anything was done. */
 static int advance(struct bars *b)
 {
-    const struct sf_r22_client *c = client(b);
+    struct sophia_ob_binding row;
+    struct sophia_ob_loan loan;
     uint32_t i;
     int r = 0;
-    for (i = 0; c && i < c->bindings.count && !r; i++) {
-        const struct sf_r22_binding *row = &c->bindings.rows[i];
-        struct bars_bar *v = row->source ? &b->bar[row->source - 1] : NULL;
-        if (!v || row->state != SF_R22_BOUND)
+    for (i = 0; !r && sophia_ob_get_binding(b->px, i, &row); i++) {
+        struct bars_bar *v = row.source ? &b->bar[row.source - 1] : NULL;
+        if (!v || row.state != SOPHIA_OB_BOUND)
             continue;
-        if (v->binding != row->binding_generation && !v->lent && !v->request) {
+        if (v->binding != row.binding_generation && !v->lent && !v->request) {
             memset(v, 0, sizeof(*v));
-            if (b->wish == row->source)
+            if (b->wish == row.source)
                 b->wish = 0;
-            v->binding = row->binding_generation;
-            v->output = row->output_id;
+            v->binding = row.binding_generation;
+            v->output = row.output_id;
         }
-        if (v->binding == row->binding_generation && !v->request && !held(b, v->binding, BAR))
+        if (v->binding == row.binding_generation && !v->request && !held(b, v->binding, BAR))
             r = ask_bar(b, v);
     }
-    for (i = 0; i < SF_R22_MAX_SOURCES && !r; i++) {
+    for (i = 0; i < SOPHIA_OB_MAX_SOURCES && !r; i++) {
         /* The write of an offer was refused, so no event tells of it. */
-        if (b->bar[i].lent && b->px.loans.slots[i].phase == SF_R22_LOAN_FREE)
-            r = not_lent(b, i + 1, b->bar[i].lent, b->px.refused == 116) ? -1 : 1;
+        if (b->bar[i].lent && sophia_ob_get_loan(b->px, i + 1, &loan) && !loan.open)
+            r = not_lent(b, i + 1, b->bar[i].lent, sophia_ob_offer_error(b->px) == 116) ? -1 : 1;
         if (!r)
             r = show(b, i + 1);
         if (!r)

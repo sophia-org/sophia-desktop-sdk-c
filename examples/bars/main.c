@@ -6,7 +6,6 @@
  * Session closes the connection or sends SIGTERM. */
 #define _POSIX_C_SOURCE 200809L
 #include "bars.h"
-#include "r22/sources.h"
 #include "sophia_desktop_connection.h"
 #include "sophia_launch_auth.h"
 #include "sophia_shell_launcher.h"
@@ -22,16 +21,16 @@
 
 enum { MSIZE = 8192, QUEUE = 65536, OBJECTS = 65536, REPLY_MS = 5000 };
 #ifdef BARS_POINTER
-#define EXTENSIONS SF_R20_POINTER
+#define POINTER 1
 #else
-#define EXTENSIONS 0
+#define POINTER 0
 #endif
 
 static struct sophia_9p_client role, relay;
 static struct sophia_session_pins pins = {{-1, -1}};
 static struct sophia_ss session;
 static struct bars bars;
-static uint8_t *sources[SF_R22_SOURCES];
+static uint8_t *sources[SOPHIA_OB_MAX_SOURCES];
 static int source_count;
 
 static volatile sig_atomic_t stopping;
@@ -66,14 +65,14 @@ static int login(uint32_t *root) {
   struct sophia_desktop_endpoint endpoint;
   struct sophia_desktop_connection connection = {.fd = -1};
   const long channel = number("SOPHIA_LAUNCH_AUTH_FD", 3);
-  int fds[SF_R22_SOURCES], i;
+  int fds[SOPHIA_OB_MAX_SOURCES], i;
   const size_t bytes = sophia_9p_storage_bytes(MSIZE, SOPHIA_SS_REQUESTS);
   void *storage = malloc(bytes);
   uint64_t until = now_ms() + REPLY_MS;
   int state;
   source_count = getenv("SOPHIA_PIXEL_SOURCE_FD")
                      ? -1
-                     : sf_r22_sources_parse(getenv("SOPHIA_PIXEL_SOURCE_FDS"), fds);
+                     : sophia_ob_sources_parse(getenv("SOPHIA_PIXEL_SOURCE_FDS"), fds);
   if (sophia_desktop_shell_environment(&endpoint))
     return fail("no shell endpoint");
   for (i = 0; i < source_count; i++)
@@ -81,7 +80,7 @@ static int login(uint32_t *root) {
       source_count = -1;
   if (channel < 0 || source_count < 1 || !storage)
     return fail("the launch descriptors are missing");
-  if (sf_r22_sources_map(fds, source_count, sources))
+  if (sophia_ob_sources_map(fds, source_count, sources))
     return fail("the pixel sources are not suitable");
   for (i = 0; i < source_count; i++)
     (void)close(fds[i]); /* they stay mapped */
@@ -128,7 +127,7 @@ static int run(uint32_t root) {
                                     .queue_bytes = QUEUE, .object_capacity = OBJECTS};
   void *storage = malloc(bytes);
   int started = 0;
-  config.offer = sf_r22_session_hello(EXTENSIONS);
+  config.offer = sophia_ob_hello(POINTER);
   config.object_storage = malloc(OBJECTS);
   if (!storage || !config.object_storage ||
       sophia_ss_open_attached(&session, &role, root, &config, storage, bytes))
@@ -166,7 +165,7 @@ int main(void) {
   if (!login(&root))
     status = run(root);
   sophia_ss_close(&session);
-  sf_r22_sources_unmap(sources);
+  sophia_ob_sources_unmap(sources);
   sophia_session_pins_close(&pins);
   return status ? EXIT_FAILURE : EXIT_SUCCESS;
 }

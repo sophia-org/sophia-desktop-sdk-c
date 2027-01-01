@@ -3,6 +3,7 @@
  * the Rust SDK and written from the layout, not by a codec. */
 #include "shell_session_peer.h"
 #include "../r22/pixels.h"
+#include "sophia_shell_output_bar.h"
 
 enum { BINDINGS = SF_R22_OUTPUT_BINDINGS, ROOM = 1100, ROWS = 32 };
 static const struct sophia_sf_negotiated welcome = {22, PEER_EPOCH, SF_R22_BASE | 2, 16, 128, 16, 1};
@@ -1768,6 +1769,69 @@ static void input(void)
     rig_close(&r);
 }
 
+/* A click on an indicator, and a pointer record, through the installed calls. */
+static void indicator(void)
+{
+    struct sophia_ob *const bar = (struct sophia_ob *)&px; /* its only member */
+    struct rig r;
+    static uint8_t q[512];
+    uint8_t b[68] = {0};
+    const struct sophia_sf_record *e = NULL;
+    struct sophia_ob_pointer v;
+    uint64_t first, second, before;
+    unsigned i;
+    extensions = SF_R20_POINTER;
+    show_two(&r);
+    action(&r, 2, 2, 7, 1);
+    assert(sophia_ob_activate(bar, 1, 4, &second) == SOPHIA_9P_AGAIN); /* not answered yet */
+    assert(!sophia_ob_answer(bar, 1, 1, &first));
+    assert(sophia_ob_activate(bar, 1, 0, &second) == SOPHIA_9P_ARGUMENT);
+    assert(!sophia_ob_activate(bar, 1, 4, &second) && second != first);
+    assert(sophia_ob_activate(bar, 1, 4, &second) == SOPHIA_9P_AGAIN); /* once */
+    rig_run(&r, 8); /* the answer goes first */
+    assert(peer_get(r.p.staged + 6, 2) == SOPHIA_SF_ACTION_ACK);
+    before = peer_get(r.p.staged + 32, 8);
+    rig_ack(&r);
+    sent(&r, SOPHIA_SF_INDICATOR_ACTIVATE, q);
+    assert(peer_get(q, 4) == 32 + 56 && peer_get(q + 32, 8) == before + 1);
+    assert(peer_get(q + 40, 8) == PEER_EPOCH && peer_get(q + 48, 8) == 4);
+    assert(peer_get(q + 56, 8) == sf_r22_session_client(&r.s)->held[1].output_id);
+    assert(peer_get(q + 64, 8) == 7 && peer_get(q + 72, 8) == 7 && peer_get(q + 80, 8) == 1);
+    /* The outcome comes whole, whatever it says. */
+    memcpy(b + 32, q + 32, 24);
+    peer_put(b + 56, 1, 8);
+    peer_put(b + 64, 1, 2);
+    peer_put(b + 66, 1, 2);
+    program = 1;
+    tell(&r, SOPHIA_SF_INDICATOR_ACTIVATION_OUTCOME, b, sizeof b);
+    for (i = 0; i < 8 && sophia_ss_event(&r.s, &e); i++)
+        rig_step(&r);
+    assert(e && e->header.kind == SOPHIA_SF_INDICATOR_ACTIVATION_OUTCOME);
+    assert(e->value.indicator_activation_outcome.transaction == before + 1 &&
+           e->value.indicator_activation_outcome.snapshot_generation == 4 &&
+           e->value.indicator_activation_outcome.event_id == 1 &&
+           e->value.indicator_activation_outcome.status == 1 &&
+           e->value.indicator_activation_outcome.reason == 1);
+    assert(!sophia_ob_get_pointer(bar, &v) && !sophia_ss_consume(&r.s));
+    hover(&r, 1, 1, 2, 1);
+    for (i = 0; i < 8 && sophia_ss_event(&r.s, &e); i++)
+        rig_step(&r);
+    assert(sophia_ob_get_pointer(bar, &v) && v.kind == SOPHIA_OB_EVENT_HOVER && v.over == 1);
+    assert(v.event_id == 2 && v.target_id == 1 && v.candidate_generation == 1 &&
+           v.output_id == sf_r22_session_client(&r.s)->held[0].output_id);
+    assert(!sophia_ss_consume(&r.s) && !sophia_ob_ack(bar, &first));
+    program = 0;
+    sent(&r, SF_R20_POINTER_ACK, q);
+    assert(sophia_ob_ack(bar, &first) == SOPHIA_9P_AGAIN);
+    action(&r, 1, 1, 1, 3);
+    assert(!sophia_ob_answer(bar, 3, 0, &first)); /* stale: nothing to ask for */
+    assert(sophia_ob_activate(bar, 3, 4, &second) == SOPHIA_9P_AGAIN);
+    sent(&r, SOPHIA_SF_ACTION_ACK, q);
+    assert(sophia_ss_state(&r.s) == SOPHIA_SS_READY);
+    rig_close(&r);
+    extensions = 0;
+}
+
 /* Only requests go out, and it hears no record of a later slice. */
 static void reads_only(void)
 {
@@ -1838,8 +1902,9 @@ int main(void)
     pixels();
     streams();
     input();
+    indicator();
     reads_only();
     older_sessions();
-    puts("revision 22 session: offer, welcome, same facts, pin, reopen, refusals, joined feeds, discovery, requests, pixels, streams, input, older sessions passed");
+    puts("revision 22 session: offer, welcome, same facts, pin, reopen, refusals, joined feeds, discovery, requests, pixels, streams, input, indicator, older sessions passed");
     return 0;
 }

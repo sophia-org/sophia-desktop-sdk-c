@@ -785,8 +785,51 @@ qid. A repeated qid with other facts or another revision is refused. A file with
 facts than announced or an old revision ends the session. Bindings newer than
 the caller's `Outputs` are delivered; the caller waits until the two agree.
 `src/tests/shell_r22_objects.tsv` holds the shared records. The test host is
-scripted: no Sophia host offers revision 22 yet. This build cannot be installed
-and cannot be joined with `TARGET_POINTER=1`.
+scripted. Only Sophia's private trial host offers revision 22. This build cannot be
+joined with `TARGET_POINTER=1`.
+
+### A revision 22 bar in your own program
+
+The installed interface is experimental and can change without notice:
+
+```sh
+make OUTPUT_BAR=1 PREFIX=/path/to/a/stage install
+```
+
+Give it a prefix of its own. The session struct has another size than in the ordinary SDK,
+so the two sets of headers and libraries must not be mixed, and the install refuses a
+directory that holds the ordinary SDK. An ordinary build and install contain none of this.
+
+Include `sophia_shell_output_bar.h` and link `-lsophia-desktop -lsophia-9p`. No define is
+needed, and C++ can include it directly. The staged `r22` and `shell_files` directories only
+complete the layout of the session struct. Do not include them yourself.
+
+The header adds the opaque `struct sophia_ob` to an ordinary session. It covers the offer,
+the pixel sources, bindings, allocations, pictures, frame streams, commits, Actions, pointer
+records with their target flags and acknowledgement, and `sophia_ob_activate` for an
+indicator. An activation follows the answer that consumed the click, once for each of the
+last 16. Session judges its deadline, and its outcome arrives as an ordinary event.
+
+The library reports and the program decides. It tries nothing again, does not wait after a
+lock and has no timer. `examples/bars` shows one policy and uses this header alone.
+`make OUTPUT_BAR=1 check-output-bar` also installs into a stage and builds both example
+programs and a C++ program against only that stage.
+
+The example programs have run against a real Session in a guest, with software composition,
+at the offers `0x430040781` and `0x470040781`. Session answered `0x430040783` and
+`0x470040783`: it adds `WORK_AREA_RESERVATION`.
+
+| Run | C programs | Sophia |
+| --- | --- | --- |
+| Fixed outputs | `8c2a298086` | `3403c0ffc` |
+| Change of outputs | `be0387fb14` | `86610f359` |
+| Layout | `be0387fb14` | `9c30720c3` |
+| Lock, with idle bars | `be0387fb14` | `62ce7eb55` |
+| Moved output | `be0387fb14` | `2060e61c7` |
+
+Only scripted tests cover the programs as they are now, on the installed header, and these
+parts: a cancelled loan, a frame that Session cancels, hover, press, drag, steps and
+activation. Matrix rows m08, m09, m10, m16, m18, m22 to m24 and m26 to m28 are open.
 
 The session tells `src/r22/client.c` of both feeds: each `ObjectPublished` once it is
 decoded, each open when it is requested, and each whole `Outputs` and

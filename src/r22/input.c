@@ -99,6 +99,40 @@ int sf_r22_input_answer(struct sf_r22_input *in, struct sf_r22_streams *s, uint6
     sf_put((uint8_t *)out + 16, 0, 8); /* the queue gives its number */
     in->state = next;
     s->last_transaction++;
+    if (disposition == 1 && a.kind == 1) {
+        if (in->consumed_count == SF_R20_MAX_ACTIONS)
+            memmove(in->consumed, in->consumed + 1,
+                    --in->consumed_count * sizeof(in->consumed[0]));
+        in->consumed[in->consumed_count++] = a;
+    }
+    return 0;
+}
+
+int sf_r22_input_activate(struct sf_r22_input *in, struct sf_r22_streams *s, uint64_t event,
+                          uint64_t snapshot, void *out, size_t room, size_t *written)
+{
+    const struct sophia_sf_action *a;
+    struct sophia_sf_record r = {0};
+    uint32_t i;
+    if (!in || !s || !snapshot || !out || !written)
+        return -4;
+    for (i = 0; i < in->consumed_count && in->consumed[i].event_id != event; i++)
+        ;
+    if (i == in->consumed_count)
+        return -1;
+    a = &in->consumed[i];
+    r.header = (struct sophia_sf_header){SOPHIA_SF_INDICATOR_ACTIVATE, a->grant_connection_epoch,
+                                         1, 0};
+    r.value.indicator_activate = (struct sophia_sf_indicator_activate){
+        s->last_transaction + 1, a->grant_connection_epoch, snapshot, a->output_id,
+        a->target_id,            a->action_id,              a->event_id};
+    if (sophia_sf_encode(out, room, &r, written))
+        return -4;
+    sf_put((uint8_t *)out + 16, 0, 8);
+    in->consumed_count--;
+    memmove(&in->consumed[i], &in->consumed[i + 1],
+            (in->consumed_count - i) * sizeof(in->consumed[0]));
+    s->last_transaction++;
     return 0;
 }
 

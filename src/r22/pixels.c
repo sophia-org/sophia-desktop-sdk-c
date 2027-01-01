@@ -336,6 +336,18 @@ int sf_r22_pixels_answer(struct sf_r22_pixels *p, uint64_t event, uint16_t dispo
     return reply(p, r, b, n, ticket);
 }
 
+int sf_r22_pixels_activate(struct sf_r22_pixels *p, uint64_t event, uint64_t snapshot,
+                           uint64_t *ticket)
+{
+    uint8_t b[ACK];
+    size_t n = 0;
+    int r = may(p, ticket, sizeof(b), 0);
+    if (r)
+        return r;
+    r = sf_r22_input_activate(&p->input, &p->streams, event, snapshot, b, sizeof(b), &n);
+    return reply(p, r, b, n, ticket);
+}
+
 int sf_r22_pixels_ack(struct sf_r22_pixels *p, uint64_t *ticket)
 {
     uint8_t b[ACK];

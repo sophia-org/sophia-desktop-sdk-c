@@ -92,7 +92,7 @@ int sf_r22_bar_candidate(const uint8_t *b, size_t n)
     const uint64_t kind = sf_get(b + 6, 2);
     /* streams.c and input.c make these, and a caller cannot submit a record. */
     if ((kind >= SOPHIA_SFT_OPEN && kind <= SOPHIA_SFT_COMMIT) ||
-        kind == SOPHIA_SF_RESOURCE_RETIRE || ack(kind))
+        kind == SOPHIA_SF_RESOURCE_RETIRE || kind == SOPHIA_SF_INDICATOR_ACTIVATE || ack(kind))
         return 0;
     return sf_r22_request_decode(b, n, &v);
 }
@@ -168,6 +168,7 @@ int sf_r22_bar_event_allowed(const struct sophia_sf_record *r)
     if (r->header.kind != SOPHIA_SF_OBJECT_PUBLISHED)
         return (r->header.kind >= SOPHIA_SF_NEGOTIATED && r->header.kind <= SOPHIA_SF_SUBMITTED) ||
                r->header.kind == SOPHIA_SF_ALLOCATION_RESULT ||
+               r->header.kind == SOPHIA_SF_INDICATOR_ACTIVATION_OUTCOME ||
                r->header.kind == SOPHIA_SF_RESOURCE_STATUS ||
                r->header.kind == SOPHIA_SF_RESOURCE_RELEASED || frame(r->header.kind) ||
                sf_r22_input_kind(r->header.kind);
