@@ -1,0 +1,49 @@
+/* One bar on every output, with one popout, for the fixed trial of draft shell revision 22.
+ * It draws only after a grant or an input, never by time.
+ *
+ * The left half of a bar repaints that bar in the next of four tones. The right half opens a
+ * popout below it, and a press outside closes that. Four lines on standard error tell what
+ * happened: "r22 ready OUTPUT BINDING SOURCE", "r22 action OUTPUT TARGET",
+ * "r22 dismiss OUTPUT" and "r22 popout OUTPUT". */
+#ifndef SOPHIA_EXAMPLE_BARS_H
+#define SOPHIA_EXAMPLE_BARS_H
+#include "r22/pixels.h"
+
+enum { BARS_HEIGHT = 24, BARS_POPOUT_WIDTH = 200, BARS_POPOUT_HEIGHT = 120 };
+
+struct bars_bar {
+    uint64_t binding, output;
+    uint64_t request;   /* the unanswered request for the bar, or 0 */
+    uint32_t reserve, tone, repaints;
+    uint8_t painted, ready, with_popout; /* with_popout: the scene in flight shows it */
+    uint8_t filled, lent; /* the role whose picture is painted, and then lent */
+};
+struct bars {
+    struct sophia_ss *session;
+    struct sf_r22_pixels px;
+    struct bars_bar bar[SF_R22_MAX_SOURCES]; /* by source */
+    struct {
+        uint64_t allocation, request;
+        uint32_t on;   /* its source */
+        uint8_t painted, closing, ended, told;
+    } popout;
+    uint32_t wish; /* the source whose bar wants the next popout, or 0 */
+    uint64_t tickets[SOPHIA_SS_SLOTS];
+    unsigned ticket_count;
+    struct {
+        uint64_t generation, qid;
+        int due;
+    } objects[SOPHIA_SF_OBJECT_KINDS + 1];
+    int fetching;
+};
+
+/* The whole picture of a bar in this tone, or of a popout, for a source from 1 to 3: rows of
+ * width times B, G, R, 255. */
+void bars_paint(uint8_t *pixels, uint32_t source, int popout, uint32_t tone, uint32_t width,
+                uint32_t height);
+/* Once, on a ready session. Returns 0 or -1. */
+int bars_start(struct bars *, struct sophia_ss *, uint8_t *const *sources, uint32_t count);
+/* Takes every event, fetches what was announced and takes every step that can be taken now.
+ * Returns 0, or -1 after a message. */
+int bars_step(struct bars *);
+#endif

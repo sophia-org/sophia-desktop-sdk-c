@@ -858,6 +858,12 @@ SDK.
 
 The session refuses every other submission and ends on any other event.
 
+`examples/bars` is the program of the fixed trial: a bar of 24 pixels on every output and
+one popout. `make OUTPUT_BAR=1 bars` builds `sophia-bars-c` and, with `TARGET_POINTER`,
+`sophia-bars-pointer-c`. Neither takes arguments. They draw only after a grant or an input.
+`src/tests/r22_bars_test.c` plays a scripted Session against them, and
+`src/tests/shell_r22_bars.tsv` holds the pictures, shared with the Rust SDK.
+
 `src/r22/allocation.c` holds the codecs of `AllocationRequest` and
 `AllocationResult` with `binding_generation`, 176 and 208 bytes with the
 envelope. `src/tests/shell_r22_allocations.tsv` is shared with the Rust SDK. Each layer has its

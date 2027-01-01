@@ -65,6 +65,7 @@ static void say_part(struct rig *r, const char *name, size_t part)
 static void say(struct rig *r, const char *name) { say_part(r, name, row(name)->size); }
 /* SP2D with one bar, or with no row. */
 static uint8_t targets[360];
+static int program; /* r22_bars_test.c: the program takes the events */
 static void serve_targets(struct rig *r, unsigned count)
 {
     static const uint64_t bar[8] = {0x61, 1, 1, 1, 1920, 32, 1, 1 | UINT64_C(1) << 32};
@@ -825,12 +826,11 @@ static uint32_t held(struct rig *r) { return sf_r22_session_client(&r->s)->held_
 
 /* Requests and results over the wire. The Rust SDK runs the same sequences. */
 /* Two bindings read, and no bar yet. The first host grants 2 MiB for an image. */
-static void open_two(struct rig *r)
+static void open_ready(struct rig *r)
 {
     static uint8_t limits[ROOM];
     static struct sophia_sf_negotiated pointing;
     struct sophia_ss_config c = asks();
-    uint64_t id = 0, ticket = 0;
     pointing = welcome;
     assert(row("limits")->size == 360);
     memcpy(limits, row("limits")->bytes, 360);
@@ -857,6 +857,11 @@ static void open_two(struct rig *r)
     rig_ack(r);
     r->p.revision = SOPHIA_SFT_REVISION; /* Submitted names frame records too */
     assert(sf_r22_session_limits(&r->s)->base.base.max_resource_bytes == 2097152);
+}
+static void open_two(struct rig *r)
+{
+    uint64_t id = 0, ticket = 0;
+    open_ready(r);
     assert(ask(r, 1, 1, &id, &ticket) == SOPHIA_9P_BUSY);
     serve(r, SOPHIA_SF_OUTPUTS, "outputs-5", 0x501);
     serve(r, BINDINGS, "bindings-2", 0x902);
@@ -1075,6 +1080,8 @@ static void picture(struct rig *r, const uint8_t *o, unsigned status)
         peer_put(b + 80, status == 2 ? peer_get(o + 120, 4) * peer_get(o + 124, 4) * 4 : 0, 8);
     }
     peer_raw(&r->p, b, n);
+    if (program)
+        return;
     for (i = 0; i < 8 && sophia_ss_event(&r->s, &e); i++)
         rig_step(r);
     if (sophia_ss_state(&r->s) == SOPHIA_SS_FAILED)
@@ -1342,6 +1349,8 @@ static void tell(struct rig *r, uint16_t kind, uint8_t *b, size_t n)
     peer_put(b + 16, 0, 8);
     peer_put(b + 24, ++r->p.sequence, 8);
     peer_raw(&r->p, b, n);
+    if (program)
+        return;
     for (i = 0; i < 8 && sophia_ss_event(&r->s, &e); i++)
         rig_step(r);
     if (sophia_ss_state(&r->s) == SOPHIA_SS_FAILED)
