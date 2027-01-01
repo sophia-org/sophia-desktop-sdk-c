@@ -75,7 +75,7 @@ $(BUILD)/shell_r22_client_test: $(wildcard src/r22/*.c src/r22/*.h) src/tests/sh
 $(BUILD)/shell_r22_requests_test: LDLIBS += src/r22/allocation.c src/r22/bindings.c src/r22/client.c src/r22/discovery.c src/r22/matching.c src/r22/record.c
 $(BUILD)/shell_r22_requests_test: $(wildcard src/r22/*.c src/r22/*.h) src/tests/shell_r22_requests.tsv
 $(BUILD)/shell_r22_streams_test: LDLIBS += src/r22/allocation.c src/r22/bindings.c src/r22/client.c src/r22/discovery.c src/r22/frame.c src/r22/loans.c src/r22/matching.c src/r22/record.c src/r22/requests.c
-$(BUILD)/shell_r22_streams_test: $(wildcard src/r22/*.c src/r22/*.h) src/tests/shell_r22_streams.tsv
+$(BUILD)/shell_r22_streams_test: $(wildcard src/r22/*.c src/r22/*.h) src/tests/shell_r22_streams.tsv src/tests/shell_r22_input.tsv
 FILE_TESTS += panel_client_test shell_launcher_session_test
 $(BUILD)/panel_client_test: examples/panel/main.c
 FILE_TESTS += shell_workspace_wheel_test

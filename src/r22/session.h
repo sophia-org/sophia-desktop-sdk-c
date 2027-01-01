@@ -5,13 +5,14 @@
  *
  * Open an attached bar session with sf_r22_session_hello. Any other answer than
  * the exact revision 22 welcome ends it. It submits allocation requests only,
- * through sf_r22_session_request, and lends pixels and shows them through pixels.h.
+ * through sf_r22_session_request, and lends pixels, shows them and answers input through pixels.h.
  * An event of a later slice ends it. Fetch object kind 9 with
  * sophia_ss_object as for Outputs, for every announcement: the facts generation
  * can repeat, the qid cannot. A file that breaks a rule ends the session. */
 #include "../sophia_shell_session.h"
 
-struct sophia_sf_negotiate sf_r22_session_hello(void);
+/* `extensions` is SF_R20_POINTER (TARGET_POINTER) or 0. */
+struct sophia_sf_negotiate sf_r22_session_hello(uint64_t extensions);
 /* NULL before the session is ready, or at another revision. */
 const struct sf_r22_limits *sf_r22_session_limits(const struct sophia_ss *);
 /* The last file read, or NULL. It may name other facts than the Outputs the

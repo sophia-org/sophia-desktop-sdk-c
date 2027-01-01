@@ -4,23 +4,24 @@
 #include "../shell_files/session_internal.h"
 #include "../shell_session/internal.h"
 
-struct sophia_sf_negotiate sf_r22_session_hello(void)
+struct sophia_sf_negotiate sf_r22_session_hello(uint64_t extensions)
 {
     struct sophia_sf_negotiate v = {0};
-    (void)sf_r22_offer(0, &v);
+    (void)sf_r22_offer(extensions, &v);
     return v;
 }
 
 int sf_r22_bar_offer(const struct sophia_sf_negotiate *v)
 {
     return v->minimum_revision == SF_R22_REVISION && v->maximum_revision == SF_R22_REVISION &&
-           v->required_capabilities == SF_R22_BASE;
+           (v->required_capabilities & ~SF_R20_POINTER) == SF_R22_BASE;
 }
 
 int sf_r22_bar_limits(struct sophia_sf_client *c, size_t bytes)
 {
+    const uint64_t extensions = c->welcome.capabilities & SF_R20_POINTER;
     struct sf_r22_limits v;
-    if (sf_r22_limits_decode(c->object_storage, bytes, 0, &v))
+    if (sf_r22_limits_decode(c->object_storage, bytes, extensions, &v))
         return -1;
     memset(&c->object, 0, sizeof(c->object));
     c->object.header = v.base.header;
@@ -32,7 +33,7 @@ int sf_r22_bar_limits(struct sophia_sf_client *c, size_t bytes)
     /* The first Linux host uses the content epoch as its pixel channel. It is known
      * before any SP2D, and no SP2D can change it. */
     if (sf_r22_client_init(&c->r22.client, c->epoch, v.base.base.grant_content_epoch,
-                           v.base.base.grant_content_epoch, &v, 0) ||
+                           v.base.base.grant_content_epoch, &v, extensions) ||
         sf_r22_requests_init(&c->r22.requests, &v))
         return -1;
     /* An event can wait here since before Limits. One that was taken before is not
@@ -52,6 +53,8 @@ int sf_r22_bar_heard(struct sophia_sf_client *c, const struct sophia_sf_record *
         return sf_r22_pixels_event(c->r22.pixels, c->event_bytes, n, r->header.sequence);
     if (frame(r->header.kind))
         return sf_r22_pixels_frame(c->r22.pixels, r);
+    if (sf_r22_input_kind(r->header.kind))
+        return sf_r22_pixels_input(c->r22.pixels, c->event_bytes, n);
     if (r->header.kind != SOPHIA_SF_ALLOCATION_RESULT)
         return 0;
     /* Nothing can be asked for before Limits. */
@@ -66,24 +69,30 @@ int sf_r22_bar_heard(struct sophia_sf_client *c, const struct sophia_sf_record *
     return 0;
 }
 
-void sf_r22_bar_refused(struct sophia_sf_client *c, uint64_t ticket)
+static int ack(uint64_t kind) { return kind == SOPHIA_SF_ACTION_ACK || kind == SF_R20_POINTER_ACK; }
+
+int sf_r22_bar_refused(struct sophia_sf_client *c, uint64_t ticket)
 {
     const struct sf_r22_requests *q = &c->r22.requests;
     uint32_t i;
+    if (ack(sf_get(c->tx_storage + 6, 2)))
+        return -1;
     for (i = 0; i < q->count && q->tickets[i] != ticket; i++)
         ;
     if (i < q->count)
         sf_r22_requests_refused(&c->r22.requests, q->open[i].base.allocation_request_id);
     else if (c->r22.pixels)
         (void)sf_r22_pixels_refused(c->r22.pixels, ticket);
+    return 0;
 }
 
 int sf_r22_bar_candidate(const uint8_t *b, size_t n)
 {
     struct sf_r22_allocation_request v;
     const uint64_t kind = sf_get(b + 6, 2);
-    /* Nothing but streams.c makes these, and a caller cannot submit a record. */
-    if ((kind >= SOPHIA_SFT_OPEN && kind <= SOPHIA_SFT_COMMIT) || kind == SOPHIA_SF_RESOURCE_RETIRE)
+    /* streams.c and input.c make these, and a caller cannot submit a record. */
+    if ((kind >= SOPHIA_SFT_OPEN && kind <= SOPHIA_SFT_COMMIT) ||
+        kind == SOPHIA_SF_RESOURCE_RETIRE || ack(kind))
         return 0;
     return sf_r22_request_decode(b, n, &v);
 }
@@ -111,8 +120,33 @@ int sf_r22_bar_outputs(struct sophia_sf_client *c, size_t bytes)
                               c->object_qid);
 }
 
-int sf_r22_bar_event(const uint8_t *b, size_t n, struct sophia_sf_record *r)
+int sf_r22_bar_event(const struct sophia_sf_client *c, const uint8_t *b, size_t n,
+                     struct sophia_sf_record *r)
 {
+    const uint16_t kind = (uint16_t)sf_get(b + 6, 2);
+    /* sf_r22_pixels_input judges it. The caller gets an Action whole and the header of a
+     * pointer record. */
+    if (kind == SOPHIA_SF_ACTION)
+        return c->have_limits ? sf_r20_action_decode(b, n, &c->r22.limits.base, r) : -1;
+    if (sf_r22_input_kind(kind)) {
+        struct sf_r20_pointer v;
+        if (sf_r20_pointer_decode(b, n, &v))
+            return -1;
+        memset(r, 0, sizeof(*r));
+        r->header = v.header;
+        return 0;
+    }
+    if (kind == SOPHIA_SF_SUBMITTED && n == SOPHIA_SF_HEADER_BYTES + 16u &&
+        sf_get(b + SOPHIA_SF_HEADER_BYTES + 8, 2) == SF_R20_POINTER_ACK) {
+        /* The older codec does not know the kind that this receipt names. */
+        uint8_t copy[SOPHIA_SF_HEADER_BYTES + 16];
+        memcpy(copy, b, n);
+        sf_put(copy + SOPHIA_SF_HEADER_BYTES + 8, SOPHIA_SF_ACTION_ACK, 2);
+        if (sophia_sf_decode(copy, n, r))
+            return -1;
+        r->value.submitted.candidate_kind = SF_R20_POINTER_ACK;
+        return 0;
+    }
     if (sf_get(b + 6, 2) == SOPHIA_SF_OBJECT_PUBLISHED)
         return sf_r22_published_decode(b, n, r);
     if (sf_get(b + 6, 2) == SOPHIA_SF_ALLOCATION_RESULT) {
@@ -135,7 +169,8 @@ int sf_r22_bar_event_allowed(const struct sophia_sf_record *r)
         return (r->header.kind >= SOPHIA_SF_NEGOTIATED && r->header.kind <= SOPHIA_SF_SUBMITTED) ||
                r->header.kind == SOPHIA_SF_ALLOCATION_RESULT ||
                r->header.kind == SOPHIA_SF_RESOURCE_STATUS ||
-               r->header.kind == SOPHIA_SF_RESOURCE_RELEASED || frame(r->header.kind);
+               r->header.kind == SOPHIA_SF_RESOURCE_RELEASED || frame(r->header.kind) ||
+               sf_r22_input_kind(r->header.kind);
     /* Limits never changes, so no host announces it. */
     return object == SOPHIA_SF_OUTPUTS || object == SOPHIA_SF_INDICATORS ||
            object == SF_R22_OUTPUT_BINDINGS;

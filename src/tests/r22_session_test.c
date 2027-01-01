@@ -86,10 +86,11 @@ static int attach(struct rig *r, const struct sophia_ss_config *c)
     return sophia_ss_open_attached(&r->s, &wire, 41, c, r->storage,
                                    sophia_ss_storage_bytes(4096, 8192));
 }
+static uint64_t extensions;
 static struct sophia_ss_config asks(void)
 {
     struct sophia_ss_config c = rig_config;
-    c.offer = sf_r22_session_hello();
+    c.offer = sf_r22_session_hello(extensions);
     return c;
 }
 static void admit(struct rig *r)
@@ -186,6 +187,13 @@ static void offers(void)
     for (i = 0; i < 64; i++) {
         v = c;
         v.offer.required_capabilities ^= UINT64_C(1) << i;
+        if (i == 30) { /* TARGET_POINTER, the one choice */
+            extensions = SF_R20_POINTER;
+            assert(!memcmp(&v.offer, &(struct sophia_sf_negotiate){22, 22, 0}, 4) &&
+                   v.offer.required_capabilities == asks().offer.required_capabilities);
+            extensions = 0;
+            continue;
+        }
         assert(attach(&r, &v) == SOPHIA_9P_ARGUMENT);
     }
     for (i = 0; i < 2; i++) {
@@ -820,13 +828,28 @@ static uint32_t held(struct rig *r) { return sf_r22_session_client(&r->s)->held_
 static void open_two(struct rig *r)
 {
     static uint8_t limits[ROOM];
+    static struct sophia_sf_negotiated pointing;
     struct sophia_ss_config c = asks();
     uint64_t id = 0, ticket = 0;
+    pointing = welcome;
     assert(row("limits")->size == 360);
     memcpy(limits, row("limits")->bytes, 360);
     assert(peer_get(limits + 56, 8) == 4194304);
+    /* The caps of the first Linux host. */
     peer_put(limits + 56, 2097152, 8);
+    peer_put(limits + 64, 4u << 20, 8);
+    peer_put(limits + 72, 12u << 20, 8);
+    peer_put(limits + 80, 12u << 20, 8);
+    if (extensions) { /* hover, press and drag granted, 64 steps of a drag */
+        pointing.capabilities |= extensions;
+        peer_put(limits + 296, 1, 2);
+        peer_put(limits + 298, 1, 2);
+        peer_put(limits + 300, 1, 2);
+        peer_put(limits + 304, 64, 4);
+        peer_put(limits + 308, 60000, 4);
+    }
     admit(r);
+    r->p.welcome_override = &pointing;
     r->p.object_data[SOPHIA_SF_LIMITS] = limits;
     r->p.bindings_shown = 1;
     assert(!attach(r, &c));
@@ -1586,6 +1609,155 @@ static void streams(void)
     rig_close(&r);
 }
 
+/* A place as Session names it: of the bar on binding 1 or 2. */
+static void place(uint8_t *b, uint64_t binding, uint64_t candidate, uint64_t target)
+{
+    const struct sf_r22_target *t = sf_r22_session_client(px.session)->held;
+    unsigned i;
+    while (t->binding_generation != binding)
+        t++;
+    peer_put(b + 32, 77, 8);
+    peer_put(b + 40, PEER_EPOCH, 8);
+    peer_put(b + 48, sf_r22_session_client(px.session)->content_epoch, 8);
+    peer_put(b + 56, t->output_id, 8);
+    peer_put(b + 64, t->output_generation, 8);
+    peer_put(b + 72, candidate, 8);
+    peer_put(b + 80, 5, 8);
+    peer_put(b + 88, 1, 8);
+    peer_put(b + 96, t->allocation_id, 8);
+    peer_put(b + 104, t->allocation_generation, 8);
+    for (i = 0; i < 3; i++)
+        peer_put(b + 112 + 8 * i, i == 1 ? 1 : target, 8);
+}
+static void action(struct rig *r, uint64_t binding, uint64_t candidate, uint64_t target,
+                   uint64_t event)
+{
+    uint8_t b[152] = {0};
+    place(b, binding, candidate, target);
+    peer_put(b + 136, event, 8);
+    peer_put(b + 144, 1, 2);
+    tell(r, SOPHIA_SF_ACTION, b, sizeof b);
+}
+static void hover(struct rig *r, uint64_t binding, uint64_t candidate, uint64_t event, uint64_t at)
+{
+    uint8_t b[160] = {0};
+    if (binding)
+        place(b, binding, candidate, 1);
+    peer_put(b + 32, 77, 8);
+    peer_put(b + 40, PEER_EPOCH, 8);
+    peer_put(b + 48, sf_r22_session_client(px.session)->content_epoch, 8);
+    peer_put(b + 136, event, 8);
+    peer_put(b + 144, binding ? 1 : 2, 2);
+    peer_put(b + 146, binding ? 0 : 1, 2);
+    peer_put(b + 152, at, 8);
+    tell(r, SF_R20_POINTER_HOVER, b, sizeof b);
+}
+/* Two bars shown, by candidates 1 and 2. */
+static void show_two(struct rig *r)
+{
+    static uint8_t q[512];
+    uint64_t b;
+    open_bars(r);
+    for (b = 1; b <= 2; b++) {
+        settle(r, lend(r, &px, 0x60 + b, b, 1));
+        open_stream(r, b, q);
+        present(r, b, SF_R22_CHANGE_BAR, q);
+    }
+}
+
+static void input(void)
+{
+    struct rig r;
+    static uint8_t a[512], b[512], q[512];
+    uint64_t ticket;
+    unsigned i, submits;
+    for (i = 0; i < 2; i++) { /* the same at both masks */
+        extensions = i ? SF_R20_POINTER : 0;
+        show_two(&r);
+        assert(sf_r22_session_limits(&r.s)->base.hover_granted == i);
+        /* One bar repaints twice for two clicks, and the other waits after SP1Q. */
+        action(&r, 1, 1, 1, 1);
+        assert(!sf_r22_pixels_answer(&px, 1, 1, &ticket));
+        assert(sf_r22_pixels_answer(&px, 1, 1, &ticket) == SOPHIA_9P_AGAIN);
+        sent(&r, SOPHIA_SF_ACTION_ACK, q);
+        assert(peer_get(q + 32 + 104, 8) == 1 && peer_get(q + 32 + 112, 2) == 1);
+        memcpy(a, lend(&r, &px, 0x61, 3, 1), 128);
+        control(&r, a, Q);
+        rig_run(&r, 2);
+        assert(!sf_r22_pixels_fill(&px, 0x61));
+        action(&r, 2, 2, 1, 2);
+        /* The answer does not wait for a record before it, and a commit waits for the answer. */
+        submits = r.p.submits;
+        assert(!sf_r22_pixels_answer(&px, 2, 1, &ticket));
+        assert(commit(2, SF_R22_CHANGE_NONE, &ticket) == SOPHIA_9P_BUSY);
+        sent(&r, SOPHIA_SF_ACTION_ACK, q);
+        assert(r.p.submits == submits + 1);
+        memcpy(b, lend(&r, &px, 0x62, 4, 1), 128);
+        settle(&r, b);
+        present(&r, 2, SF_R22_CHANGE_BAR, q);
+        assert(shown(2, 0) == 4 && shown(1, 0) == 1);
+        action(&r, 2, 3, 1, 3);
+        assert(!sf_r22_pixels_fill(&px, 0x62)); /* both names are out */
+        assert(!sf_r22_pixels_answer(&px, 3, 2, &ticket));
+        sent(&r, SOPHIA_SF_ACTION_ACK, q);
+        assert(peer_get(q + 32 + 112, 2) == 2);
+        {
+            uint8_t old[128];
+            memcpy(old, b, 128);
+            peer_put(old + 40, 2, 8); /* picture 2.1 comes back */
+            peer_put(old + 48, 1, 8);
+            picture(&r, old, 0);
+        }
+        settle(&r, lend(&r, &px, 0x62, 2, 2));
+        present(&r, 2, SF_R22_CHANGE_BAR, q);
+        assert(shown(2, 0) == 2 && shown(1, 0) == 1);
+        picture(&r, a, 2); /* the rest of its loan */
+        control(&r, a, R);
+        rig_run(&r, 2);
+        present(&r, 1, SF_R22_CHANGE_BAR, q);
+        assert(shown(1, 0) == 3);
+        if (!i) {
+            assert(sf_r22_pixels_ack(&px, &ticket) == SOPHIA_9P_AGAIN);
+            hover(&r, 1, 5, 4, 1);
+            rig_run(&r, 2);
+            assert(sophia_ss_state(&r.s) == SOPHIA_SS_FAILED);
+        } else {
+            hover(&r, 1, 5, 4, 1);
+            hover(&r, 0, 0, 5, 2);
+            hover(&r, 2, 4, 6, 3);
+            assert(!sf_r22_pixels_ack(&px, &ticket));
+            sent(&r, SF_R20_POINTER_ACK, q);
+            assert(peer_get(q + 56, 8) == 3 && peer_get(q + 64, 2) == 1);
+            assert(sf_r22_pixels_ack(&px, &ticket) == SOPHIA_9P_AGAIN);
+            /* Session does not take an answer: nobody knows what it still holds. */
+            action(&r, 2, 4, 1, 7);
+            r.p.policy = P_ERROR;
+            r.p.error = 22;
+            r.p.once = 1;
+            assert(!sf_r22_pixels_answer(&px, 7, 1, &ticket));
+            rig_run(&r, 4);
+            assert(sophia_ss_state(&r.s) == SOPHIA_SS_FAILED);
+        }
+        rig_close(&r);
+    }
+    extensions = 0;
+    /* Input without sources, though a bar is held. */
+    open_two(&r);
+    px.session = &r.s;
+    {
+        uint8_t e[152] = {0};
+        for (i = 32; i < 144; i += 8)
+            peer_put(e + i, 1, 8);
+        peer_put(e + 40, PEER_EPOCH, 8);
+        peer_put(e + 48, sf_r22_session_client(&r.s)->content_epoch, 8);
+        peer_put(e + 144, 1, 2);
+        tell(&r, SOPHIA_SF_ACTION, e, sizeof e);
+    }
+    rig_run(&r, 2);
+    assert(sophia_ss_state(&r.s) == SOPHIA_SS_FAILED);
+    rig_close(&r);
+}
+
 /* Only requests go out, and it hears no record of a later slice. */
 static void reads_only(void)
 {
@@ -1655,8 +1827,9 @@ int main(void)
     requests();
     pixels();
     streams();
+    input();
     reads_only();
     older_sessions();
-    puts("revision 22 session: offer, welcome, same facts, pin, reopen, refusals, joined feeds, discovery, requests, pixels, streams, older sessions passed");
+    puts("revision 22 session: offer, welcome, same facts, pin, reopen, refusals, joined feeds, discovery, requests, pixels, streams, input, older sessions passed");
     return 0;
 }

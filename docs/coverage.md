@@ -778,7 +778,7 @@ the Rust SDK and written without either codec.
 without the codec. Each row names the golden row it comes from, or `-`.
 
 `make OUTPUT_BAR=1 check-output-bar` builds a private session that attaches at
-revision 22 without extensions, accepts `ObjectPublished` of kind 9 and reads
+revision 22, accepts `ObjectPublished` of kind 9 and reads
 `output-bindings`. It tells publications apart by qid, because the facts
 generation can repeat, and requires a higher `bindings_revision` for each new
 qid. A repeated qid with other facts or another revision is refused. A file with a broken layout, another connection or content epoch, other
@@ -846,8 +846,17 @@ away. A picture that was never shown can be given back alone. Session must answe
 identity that was sent, and any other answer ends the session.
 `src/tests/shell_r22_streams.tsv` is shared with the Rust SDK.
 
-The session refuses every other submission and ends on an event of a later slice. Input has
-no code yet.
+`sf_r22_session_hello` offers the base, or the base with `TARGET_POINTER`. At both,
+`src/r22/input.c` judges each `Action`, and with the extension each pointer record, by the
+rules of revision 20. One state serves the connection, because those sequences run across
+all outputs. A record also ends the session if it names an allocation or a candidate that
+never existed, a held allocation with another output, or hover on a second output before the
+first was left. Input for an allocation that has ended can cross and is answered.
+`sf_r22_pixels_answer` and `sf_r22_pixels_ack` wait only for room in the queue. If Session
+refuses an ack, the session ends. `src/tests/shell_r22_input.tsv` is shared with the Rust
+SDK.
+
+The session refuses every other submission and ends on any other event.
 
 `src/r22/allocation.c` holds the codecs of `AllocationRequest` and
 `AllocationResult` with `binding_generation`, 176 and 208 bytes with the

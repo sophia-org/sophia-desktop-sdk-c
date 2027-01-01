@@ -1,5 +1,6 @@
-/* Frame streams, from a table that is shared with the Rust SDK and was written from the
+/* Frame streams and input, from two tables that are shared with the Rust SDK and were written from the
  * layouts, not by this code. */
+#include "../r22/input.c"
 #include "../r22/streams.c"
 #include "../r22/requests.h"
 #include <assert.h>
@@ -12,6 +13,7 @@ static struct sf_r22_client c;
 static struct sf_r22_requests q;
 static struct sf_r22_loans l;
 static struct sf_r22_streams s;
+static struct sf_r22_input in;
 static uint64_t sequence;
 
 static size_t unhex(const char *t, uint8_t *b)
@@ -42,10 +44,18 @@ static void begin(const long long *a)
     b->max_candidate_surfaces = (uint32_t)a[1];
     b->max_candidate_placements = 32;
     b->max_candidate_targets = (uint32_t)a[2];
+    v.base.hover_granted = (uint16_t)a[3];
+    v.base.press_granted = (uint16_t)a[4];
+    v.base.drag_granted = (uint16_t)a[5];
+    v.base.drag_axis_steps = 64;
+    b->max_pending_actions = (uint32_t)a[6];
+    b->grant_connection_epoch = EPOCH;
+    b->grant_content_epoch = GRANT;
     assert(!sf_r22_client_init(&c, EPOCH, GRANT, GRANT, &v, 0) && !sf_r22_requests_init(&q, &v));
     assert(!sf_r22_loans_init(&l, EPOCH, GRANT, GRANT, 2, 64, 64));
     l.names = 2;
     sf_r22_streams_init(&s, &v);
+    sf_r22_input_init(&in, &v);
     sequence = 0;
 }
 
@@ -182,6 +192,7 @@ static void step(const char *act, const char *args, const uint8_t *b, size_t n, 
     static uint8_t out[OUT];
     static struct sf_r22_streams before;
     static struct sf_r22_loans loans;
+    const struct sf_r22_input told = in;
     long long a[18] = {0};
     const char *t = args;
     unsigned count = 0;
@@ -209,9 +220,13 @@ static void step(const char *act, const char *args, const uint8_t *b, size_t n, 
     }
     before = s;
     loans = l;
-    if (!strcmp(act, "ask") || !strcmp(act, "open") || !strcmp(act, "close") ||
+    if (!strcmp(act, "ask") || !strcmp(act, "answer") || !strcmp(act, "ack") || !strcmp(act, "open") || !strcmp(act, "close") ||
         !strcmp(act, "commit") || !strcmp(act, "retire")) {
-        if (*act == 'a') {
+        if (act[1] == 'n')
+            status = sf_r22_input_answer(&in, &s, (uint64_t)a[0], (uint16_t)a[1], out, OUT, &size);
+        else if (act[1] == 'c')
+            status = sf_r22_input_ack(&in, &s, out, OUT, &size);
+        else if (*act == 'a') {
             status = ask(a, out);
             size = SF_R22_REQUEST_BYTES;
         } else
@@ -221,7 +236,8 @@ static void step(const char *act, const char *args, const uint8_t *b, size_t n, 
                                      : commit(a, count - 3, out, &size);
         strcpy(got, !status ? "sent" : status == -1 ? "no" : "bad");
         if (status)
-            assert(!memcmp(&before, &s, sizeof s) && !memcmp(&loans, &l, sizeof l));
+            assert(!memcmp(&before, &s, sizeof s) && !memcmp(&loans, &l, sizeof l) &&
+                   !memcmp(&told, &in, sizeof in));
         else if (n != size || memcmp(b, out, n))
             strcpy(got, "sent other bytes");
         else if (*act == 'o') {
@@ -245,6 +261,11 @@ static void step(const char *act, const char *args, const uint8_t *b, size_t n, 
         status = sf_r22_requests_result(&q, &c, b, n);
         if (!status && !sf_r22_result_decode(b, n, &v) && v.base.status == 1)
             sf_r22_streams_granted(&s, &c, &v.base);
+    } else if (!strcmp(act, "input")) {
+        assert(sf_r22_input_kind((uint16_t)sf_get(b + 6, 2)));
+        status = sf_r22_input_event(&in, &c, &s, b, n);
+        if (status)
+            sf_r22_client_end(&c);
     } else {
         struct sophia_sf_record v;
         assert(!strcmp(act, "event"));
@@ -258,10 +279,10 @@ static void step(const char *act, const char *args, const uint8_t *b, size_t n, 
         strcpy(got, "end");
 }
 
-int main(void)
+static void run(const char *table)
 {
     static char line[8192];
-    FILE *f = fopen("src/tests/shell_r22_streams.tsv", "r");
+    FILE *f = fopen(table, "r");
     unsigned steps = 0, wrong = 0, cases = 0;
     assert(f);
     while (fgets(line, sizeof line, f)) {
@@ -290,6 +311,12 @@ int main(void)
     }
     fclose(f);
     assert(!wrong);
-    printf("revision 22 streams: %u steps in %u cases passed\n", steps, cases);
+    printf("%s: %u steps in %u cases passed\n", table, steps, cases);
+}
+
+int main(void)
+{
+    run("src/tests/shell_r22_streams.tsv");
+    run("src/tests/shell_r22_input.tsv");
     return 0;
 }
