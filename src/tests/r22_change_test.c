@@ -580,9 +580,90 @@ static void cancelled_hide(uint64_t mask)
     stop(&r);
 }
 
+/* The same two rows in the other order, under the same facts. The bars read it and send nothing. */
+static void rows_turn(struct rig *r, unsigned first)
+{
+    static uint8_t files[2][256];
+    const unsigned submits = now.submits, writes = r->p.ring_writes;
+    struct sf_r22_bindings rows;
+    struct sophia_ob_binding v;
+    uint8_t *b = files[first], e[56];
+    unsigned i;
+    size_t n;
+    assert(!sf_r22_bindings_decode(r->p.object_data[BINDINGS], r->p.object_bytes[BINDINGS], 3, &rows));
+    assert(rows.count == 2 && rows.rows[1].binding_generation == now.binding[first]);
+    rows.rows[2] = rows.rows[0];
+    rows.rows[0] = rows.rows[1];
+    rows.rows[1] = rows.rows[2];
+    memset(&rows.rows[2], 0, sizeof rows.rows[2]);
+    rows.bindings_revision++;
+    assert(!sf_r22_bindings_encode(b, 256, 3, &rows, &n));
+    r->p.object_data[BINDINGS] = b;
+    r->p.object_bytes[BINDINGS] = n;
+    r->p.object_qids[BINDINGS] += 16;
+    memcpy(e, row("say-bindings-2")->bytes, 56);
+    peer_put(e + 24, ++r->p.sequence, 8);
+    peer_put(e + 40, now.facts, 8);
+    peer_put(e + 48, r->p.object_qids[BINDINGS], 8);
+    peer_raw(&r->p, e, 56);
+    go(r);
+    for (i = 0; i < 2; i++) {
+        const unsigned at = i ? !first : first;
+        assert(sophia_ob_get_binding(bars.px, i, &v) && v.state == SOPHIA_OB_BOUND);
+        assert(v.output_id == at + 1 && v.source == at + 1 &&
+               v.binding_generation == now.binding[at]);
+    }
+    assert(now.submits == submits && r->p.ring_writes == writes);
+}
+
+/* A click on one bar shows its next picture, and the other stays as it is. */
+static void only(struct rig *r, unsigned at)
+{
+    const unsigned frames = now.frames[at], other = now.frames[!at], offers = now.offers;
+    click(r, at, 1);
+    assert(now.frames[at] == frames + 1 && now.frames[!at] == other && now.offers == offers + 1);
+}
+
+/* Output 2 is listed before output 1, and then after it again. Session itself sorts its rows,
+ * so only this test sends them so. */
+static void reordered(uint64_t mask)
+{
+    struct rig r;
+    uint64_t bar[2];
+    unsigned frames[2];
+    start(&r, mask);
+    bar[A] = now.place[A].allocation, bar[B] = now.place[B].allocation;
+    /* The file comes while Session holds a picture of output 2. */
+    lend_and_hold(&r);
+    frames[A] = now.frames[A], frames[B] = now.frames[B];
+    rows_turn(&r, B);
+    only(&r, A);
+    assert(now.hold == 2);
+    now.hold = 0;
+    now.picture[peer_get(now.held + 40, 8)].live = 1;
+    picture(&r, now.held, 2);
+    control(&r, now.held, R);
+    go(&r);
+    assert(now.frames[A] == frames[A] + 1 && now.frames[B] == frames[B] + 1);
+    only(&r, B);
+    only(&r, A);
+    click(&r, B, 2);
+    assert(now.place[UP].allocation && now.up == B && now.frames[A] == frames[A] + 2);
+    click(&r, B, 0);
+    assert(!now.place[UP].allocation && now.frames[A] == frames[A] + 2);
+    rows_turn(&r, A);
+    only(&r, A);
+    only(&r, B);
+    assert(now.place[A].allocation == bar[A] && now.place[B].allocation == bar[B]);
+    assert(now.opens[A] == 1 && now.opens[B] == 1);
+    stop(&r);
+}
+
 int main(void)
 {
     load();
+    reordered(0);
+    reordered(SF_R20_POINTER);
     cancelled_hide(0);
     cancelled_hide(SF_R20_POINTER);
     cancelled_frames(0);
@@ -592,6 +673,6 @@ int main(void)
     sequence(0);
     sequence(SF_R20_POINTER);
     crossings();
-    puts("revision 22 change of outputs: both masks, cancelled loans, frames and hides, and three crossings passed");
+    puts("revision 22 change of outputs: both masks, reordered rows, cancelled loans, frames and hides, and three crossings passed");
     return 0;
 }
