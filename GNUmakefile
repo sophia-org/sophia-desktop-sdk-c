@@ -66,7 +66,8 @@ FILE_TESTS += shell_r20_test shell_r20_pointer_test shell_r20_commit_test
 # Draft codecs. Each test includes its source, so no ordinary library contains it.
 # LINKED sources go before the libraries: GNU ld does not search an archive again.
 FILE_TESTS += shell_r22_bindings_test shell_r22_selection_test shell_r22_allocation_test shell_r22_discovery_test shell_r22_matching_test shell_r22_frame_test shell_r22_loans_test shell_r22_record_test shell_r22_client_test shell_r22_requests_test shell_r22_streams_test
-FILE_TESTS += shell_r21_selection_test shell_r21_allocation_test shell_r21_openings_test shell_r21_action_ack_test shell_r21_tracker_test shell_r21_key_lease_test
+FILE_TESTS += shell_r21_selection_test shell_r21_allocation_test shell_r21_openings_test shell_r21_action_ack_test shell_r21_tracker_test shell_r21_key_lease_test shell_r21_commit_test
+$(BUILD)/shell_r21_commit_test: src/r21/commit.c src/r21/commit.h src/r21/selection.h src/shell_files/r20.h src/tests/shell_r21_commits.tsv
 $(BUILD)/shell_r21_key_lease_test: src/r21/key_lease.c src/r21/key_lease.h src/r21/selection.h src/shell_files/r20.h src/tests/shell_r21_key_leases.tsv
 $(BUILD)/shell_r21_tracker_test: src/r21/tracker.c src/r21/tracker.h src/r21/openings.h src/r21/selection.h src/shell_files/r20.h src/tests/shell_r21_traces.tsv
 $(BUILD)/shell_r21_action_ack_test: src/r21/openings.c src/r21/openings.h src/r21/selection.h src/shell_files/r20.h src/tests/shell_r21_action_acks.tsv

@@ -1070,32 +1070,35 @@ are included for review.
 
 Of the shell draft, this SDK has only private codecs for selection, the
 312-byte Limits object, the 136-byte `AllocationRequest`, `NamedOpenings`, the
-`Action` of kind 5, `ActionAck` and the four key lease records. They cover all
-sixteen sets of `TARGET_POINTER`, `CONTENT_OVERLAY`, `NAMED_OPENINGS` and
-`POPOUT_KEYS`. Revision 20's codec checks the first 296 bytes of Limits. The
-request takes an overlay, role 4, only with `CONTENT_OVERLAY`, and a nonzero
-`opening_event_id` only to acquire a popout when both `NAMED_OPENINGS` and
-`POPOUT_KEYS` were selected. `NamedOpenings`, kind 5 and its `ActionAck`, which
-has an `action_id` and no target, need `NAMED_OPENINGS`. Another check says
-whether an ack answers the pending opening. A tracker for a client adds one
-pending opening to what revision 20 keeps of the pointer and held actions. An
-opening needs no hover and changes no pointer state. A separate check applies
-the rule that a number means one name for the whole connection. How often a
-list takes effect is left to Session. `KeyLeaseBegin`, `KeyLeaseInput` and
-`KeyLeaseEnd` need `keys_granted` in Limits, and a lease with no target also
-needs `NAMED_OPENINGS`. `KeyLeaseAck` needs only `POPOUT_KEYS`. Each is checked
-by itself: no state follows a lease yet.
+`Action` of kind 5, `ActionAck`, the four key lease records and the
+`TAKES_KEYS` flag of a commit. They cover all sixteen sets of `TARGET_POINTER`,
+`CONTENT_OVERLAY`, `NAMED_OPENINGS` and `POPOUT_KEYS`. Revision 20's codec
+checks the first 296 bytes of Limits. The request takes an overlay, role 4,
+only with `CONTENT_OVERLAY`, and a nonzero `opening_event_id` only to acquire a
+popout when both `NAMED_OPENINGS` and `POPOUT_KEYS` were selected.
+`NamedOpenings`, kind 5 and its `ActionAck`, which has an `action_id` and no
+target, need `NAMED_OPENINGS`. Another check says whether an ack answers the
+pending opening. A tracker for a client adds one pending opening to what
+revision 20 keeps of the pointer and held actions. An opening needs no hover
+and changes no pointer state. A separate check applies the rule that a number
+means one name for the whole connection. How often a list takes effect is left
+to Session. `KeyLeaseBegin`, `KeyLeaseInput` and `KeyLeaseEnd` need
+`keys_granted` in Limits, and a lease with no target also needs
+`NAMED_OPENINGS`. `KeyLeaseAck` needs only `POPOUT_KEYS`. Each is checked by
+itself: no state follows a lease yet. `TAKES_KEYS` also needs `keys_granted`,
+and is refused on a target outside a popout or with a drag flag. Revision 20's
+codec checks the rest of the commit.
 
-These have no codec yet: `TAKES_KEYS` and the overlay's part of a commit. No
-client here can offer the revision, and no admin version 2 command is
-implemented.
+The overlay's part of a commit has no codec yet. No client here can offer the
+revision, and no admin version 2 command is implemented.
 
 The codecs are in `src/r21/`. Only their tests contain them; no library does.
 `shell_r21_selection.tsv`, `shell_r21_allocations.tsv`,
-`shell_r21_openings.tsv`, `shell_r21_action_acks.tsv` and
-`shell_r21_key_leases.tsv` in `src/tests/` hold 166, 148, 168, 116 and 369
-cases, written without either codec and shared byte for byte with the Rust SDK.
-`shell_r21_traces.tsv` beside them has 47 traces of the tracker, also shared.
+`shell_r21_openings.tsv`, `shell_r21_action_acks.tsv`,
+`shell_r21_key_leases.tsv` and `shell_r21_commits.tsv` in `src/tests/` hold
+166, 148, 168, 116, 369 and 109 cases, written without either codec and shared
+byte for byte with the Rust SDK. `shell_r21_traces.tsv` beside them has 47
+traces of the tracker, also shared.
 
 ## Shell revision 20, selection, Limits, scenes and pointer records
 
