@@ -27,6 +27,9 @@ struct sf_r22_client {
     struct sophia_sf_outputs outputs;
     struct sf_r22_bindings bindings;
     uint64_t highest_binding, highest_allocation;
+    /* The newest binding that any read showed on each source. With the last file this is
+     * all that is kept, so the identity of an older retired binding is forgotten. */
+    struct sf_r22_binding seen[3];
     struct sf_r22_target held[SF_R22_MAX_TARGETS];
     uint32_t held_count;
     struct sf_r22_record record;

@@ -71,7 +71,7 @@ $(BUILD)/shell_r22_loans_test: src/r22/loans.c src/r22/loans.h src/r22/record.h 
 $(BUILD)/shell_r22_record_test: LDLIBS += src/r22/bindings.c src/r22/discovery.c src/r22/matching.c src/r22/loans.c
 $(BUILD)/shell_r22_record_test: $(wildcard src/r22/*.c src/r22/*.h) src/tests/shell_r22_records.tsv
 $(BUILD)/shell_r22_client_test: LDLIBS += src/r22/allocation.c src/r22/bindings.c src/r22/discovery.c src/r22/matching.c src/r22/record.c src/r22/loans.c
-$(BUILD)/shell_r22_client_test: $(wildcard src/r22/*.c src/r22/*.h) src/tests/shell_r22_joined.tsv src/tests/shell_r22_client.tsv
+$(BUILD)/shell_r22_client_test: $(wildcard src/r22/*.c src/r22/*.h) src/tests/shell_r22_joined.tsv src/tests/shell_r22_client.tsv src/tests/shell_r22_identity.tsv src/tests/shell_r22_identity_more.tsv
 FILE_TESTS += panel_client_test shell_launcher_session_test
 $(BUILD)/panel_client_test: examples/panel/main.c
 FILE_TESTS += shell_workspace_wheel_test

@@ -860,9 +860,9 @@ accepted record gives rows to use. It keeps what the matching said of each row.
 
 `src/r22/client.c` joins `Outputs`, `OutputBindings`, the grants and the last
 `SP2D` record of one connection, from the bytes that were read. It follows the
-rulings for the private trial, which the draft does not contain yet. Two tables
-are shared with the Rust SDK: `src/tests/shell_r22_joined.tsv` and
-`src/tests/shell_r22_client.tsv`.
+rulings for the private trial, which the draft does not contain yet. Four tables
+are shared with the Rust SDK: `shell_r22_joined.tsv`, `shell_r22_client.tsv`,
+`shell_r22_identity.tsv` and `shell_r22_identity_more.tsv` in `src/tests/`.
 
 - A proven contradiction ends the client for good: a refused `SP2D` record, two
   files that disagree under the same facts, a file or grant that is malformed or of
@@ -874,6 +874,14 @@ are shared with the Rust SDK: `src/tests/shell_r22_joined.tsv` and
   than the file that was read, no new bar and no change of an allocation may be
   asked for. Offers on held bars, their settlement and releases go on. A file that
   was opened before the newer announcement is still valid.
+- A binding generation has one source, one output and one output generation for
+  life, also when no grant is held. A Retiring row keeps them while `Outputs` moves
+  ahead. A generation that has retired never returns. It has retired when it is not
+  above the highest in an earlier file and the last file does not list it, even if
+  the client never saw it. Files and generations can be skipped.
+- It keeps the last file, the highest generation and the newest binding seen on each
+  source. An older identity is forgotten, and so is one that only an ended grant
+  named. `SP2D` has no revision, so an older generation in it proves nothing.
 - It sets no time limit, sends nothing and closes nothing. After the end the caller
   closes the connection, and does not reuse a source whose loan had not ended.
 

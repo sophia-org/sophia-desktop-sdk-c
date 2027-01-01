@@ -30,6 +30,30 @@ static int same_output(uint64_t id, uint64_t generation, uint64_t id2, uint64_t 
     return id == id2 && generation == generation2;
 }
 
+/* A binding generation has one source, one output and one output generation for life. */
+static int known_as(const struct sf_r22_client *c, uint64_t generation, uint32_t source,
+                    uint64_t output, uint64_t output_generation)
+{
+    uint32_t i;
+    for (i = 0; i < 3; i++) {
+        const struct sf_r22_binding *s = &c->seen[i];
+        if (s->binding_generation == generation &&
+            ((source && s->source != source) ||
+             !same_output(s->output_id, s->output_generation, output, output_generation)))
+            return 0;
+    }
+    return 1;
+}
+
+static void keep(struct sf_r22_client *c, uint64_t generation, uint32_t source, uint64_t output,
+                 uint64_t output_generation)
+{
+    struct sf_r22_binding *s = &c->seen[source - 1];
+    if (generation > s->binding_generation)
+        *s = (struct sf_r22_binding){.output_id = output, .output_generation = output_generation,
+                                     .binding_generation = generation, .source = source};
+}
+
 /* Compares all that is known, after each change. */
 static int judge(struct sf_r22_client *c)
 {
@@ -49,13 +73,22 @@ static int judge(struct sf_r22_client *c)
     if (c->feeds[0].have && c->feeds[1].have &&
         (sf_r22_match(&known, &none, &m) || m.pair == SF_R22_PAIR_MISMATCH))
         return end(c);
-    /* A binding generation has one output for life. */
-    for (i = 0; i < c->held_count; i++)
+    for (i = 0; i < c->held_count; i++) {
+        /* A grant names no source. */
+        if (!known_as(c, c->held[i].binding_generation, 0, c->held[i].output_id,
+                      c->held[i].output_generation))
+            return end(c);
         for (j = 0; j < c->bindings.count; j++)
             if (c->held[i].binding_generation == c->bindings.rows[j].binding_generation &&
                 !same_output(c->held[i].output_id, c->held[i].output_generation,
                              c->bindings.rows[j].output_id, c->bindings.rows[j].output_generation))
                 return end(c);
+        for (j = 0; j < i; j++)
+            if (c->held[i].binding_generation == c->held[j].binding_generation &&
+                !same_output(c->held[i].output_id, c->held[i].output_generation,
+                             c->held[j].output_id, c->held[j].output_generation))
+                return end(c);
+    }
     return 0;
 }
 
@@ -163,6 +196,24 @@ static int same_bindings(const struct sf_r22_bindings *a, const struct sf_r22_bi
     return 1;
 }
 
+/* What a later file may do with a generation. Each file lists every Bound and Retiring
+ * binding, and generations are issued in order and published at once. So one that is not
+ * above the highest in an earlier file and is not in the last file has retired, even if
+ * no file that was read ever showed it. */
+static int follows(const struct sf_r22_client *c, const struct sf_r22_binding *row)
+{
+    uint32_t i;
+    for (i = 0; i < c->bindings.count; i++) {
+        const struct sf_r22_binding *last = &c->bindings.rows[i];
+        if (last->binding_generation == row->binding_generation)
+            return last->source == row->source &&
+                   same_output(last->output_id, last->output_generation, row->output_id,
+                               row->output_generation) &&
+                   (last->state == SF_R22_BOUND || row->state == SF_R22_RETIRING);
+    }
+    return row->binding_generation > c->highest_binding;
+}
+
 static int take_bindings(struct sf_r22_client *c, const void *src, size_t bytes, uint64_t qid)
 {
     const struct sf_r22_bindings *last = &c->bindings;
@@ -177,10 +228,23 @@ static int take_bindings(struct sf_r22_client *c, const void *src, size_t bytes,
             ? v.bindings_revision != last->bindings_revision || !same_bindings(&v, last)
             : v.bindings_revision <= last->bindings_revision)
         return -1;
+    for (i = 0; i < v.count; i++) {
+        const struct sf_r22_binding *row = &v.rows[i];
+        if (row->source &&
+            ((c->feeds[1].have && !follows(c, row)) ||
+             !known_as(c, row->binding_generation, row->source, row->output_id,
+                       row->output_generation)))
+            return -1;
+    }
     c->bindings = v;
-    for (i = 0; i < v.count; i++)
-        if (v.rows[i].binding_generation > c->highest_binding)
-            c->highest_binding = v.rows[i].binding_generation;
+    for (i = 0; i < v.count; i++) {
+        const struct sf_r22_binding *row = &v.rows[i];
+        if (!row->source)
+            continue;
+        keep(c, row->binding_generation, row->source, row->output_id, row->output_generation);
+        if (row->binding_generation > c->highest_binding)
+            c->highest_binding = row->binding_generation;
+    }
     return 0;
 }
 
@@ -210,6 +274,7 @@ int sf_r22_client_read(struct sf_r22_client *c, int file, const void *src, size_
 
 int sf_r22_client_discovery(struct sf_r22_client *c, const void *src, size_t bytes)
 {
+    uint32_t i;
     if (!c || !src)
         return -4;
     if (c->ended)
@@ -217,6 +282,17 @@ int sf_r22_client_discovery(struct sf_r22_client *c, const void *src, size_t byt
     if (sf_r22_record_read(&c->record, src, bytes, c->overlay, c->sources))
         return end(c);
     c->have_record = 1;
+    if (judge(c))
+        return -1;
+    /* A record has no revision, so an older generation here proves nothing. */
+    for (i = 0; i < c->record.discovery.count; i++) {
+        const struct sf_r22_target *row = &c->record.discovery.rows[i];
+        if (!known_as(c, row->binding_generation, row->source, row->output_id,
+                      row->output_generation))
+            return end(c);
+        keep(c, row->binding_generation, row->source, row->output_id, row->output_generation);
+    }
+    /* Held grants against what this record was the first to show. */
     return judge(c);
 }
 

@@ -118,14 +118,12 @@ static void answer(const struct sf_r22_client *c, char *verdict, char *ask, char
                     : files == BINDINGS   ? "read-bindings"
                     : files               ? "read-both"
                                           : "go");
-    for (i = 0; i < c->bindings.count; i++)
-        if (sf_r22_client_may_ask(c, c->bindings.rows[i].binding_generation))
-            sprintf(ask + strlen(ask), "%s%" PRIu64, *ask ? "," : "",
-                    c->bindings.rows[i].binding_generation);
-    for (i = 0; i < c->held_count; i++)
-        if (sf_r22_client_may_change(c, c->held[i].allocation_id))
-            sprintf(change + strlen(change), "%s%" PRIu64, *change ? "," : "",
-                    c->held[i].allocation_id);
+    for (i = 1; i < 10; i++)
+        if (sf_r22_client_may_ask(c, i))
+            sprintf(ask + strlen(ask), "%s%" PRIu32, *ask ? "," : "", i);
+    for (i = 21; i < 40; i++)
+        if (sf_r22_client_may_change(c, i))
+            sprintf(change + strlen(change), "%s%" PRIu32, *change ? "," : "", i);
     for (i = 0; r && i < r->discovery.count; i++)
         if (r->usable >> i & 1)
             sprintf(usable + strlen(usable), "%s%" PRIu64, *usable ? "," : "",
@@ -545,6 +543,17 @@ static void alone(void)
     c = first;
     t.role = SF_R22_BAR;
     assert(!grant(&c, &t));
+    /* A grant against the last file, when a record has shown a newer binding of the source. */
+    bar(&c);
+    assert(!sf_r22_client_result(&c, b, result_bytes(b, 3, &held), SF_R22_BAR));
+    c.seen[0].binding_generation = 2;
+    t = held;
+    t.allocation_id = 22;
+    first = c;
+    assert(!grant(&c, &t));
+    c = first;
+    t.output_id = 2;
+    assert(grant(&c, &t) == -1);
     /* A binding that has retired is stale and not newer. Neither row is usable. */
     bar(&c);
     assert(!sf_r22_client_result(&c, b, result_bytes(b, 3, &held), SF_R22_BAR));
@@ -562,8 +571,11 @@ int main(void)
 {
     unsigned rows = table("src/tests/shell_r22_joined.tsv");
     unsigned steps = table("src/tests/shell_r22_client.tsv");
+    unsigned identity = table("src/tests/shell_r22_identity.tsv") +
+                        table("src/tests/shell_r22_identity_more.tsv");
     arguments();
     alone();
-    printf("revision 22 client: %u joined rows, %u steps, %u wrong\n", rows, steps, wrong);
-    return rows != 123 || steps != 1044 || wrong;
+    printf("revision 22 client: %u joined rows, %u and %u steps, %u wrong\n", rows, steps,
+           identity, wrong);
+    return rows != 123 || steps != 1044 || identity != 518 || wrong;
 }
