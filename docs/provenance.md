@@ -1,5 +1,16 @@
 # Extraction and contract provenance
 
+## Shell revision 22 draft, 2026-12-31
+
+Signed Sophia commit `b6f6e76470c0154ce241657702956083f928be36` supplies the
+private draft for a bar on every output (t543). The copies in `spec/` match
+`docs/sophia-shell-r22.md`, `protocol/sophia-shell-r22.kdl` and the three
+`protocol/golden/sophia-shell-r22-*.tsv` tables byte for byte.
+`spec/SHA256SUMS` covers all five files.
+
+Sophia has not published this commit. Do not publish this import before it
+does. The import adds no code, and earlier contract copies are unchanged.
+
 ## Shell revision 21 and admin version 2 drafts, 2026-12-31
 
 Signed Sophia merge `96e7473d7959bc4d8a76eae2d900ab0457aab4c3` supplies the
