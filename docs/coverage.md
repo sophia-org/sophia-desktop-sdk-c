@@ -1084,10 +1084,13 @@ and changes no pointer state. A separate check applies the rule that a number
 means one name for the whole connection. How often a list takes effect is left
 to Session. `KeyLeaseBegin`, `KeyLeaseInput` and `KeyLeaseEnd` need
 `keys_granted` in Limits, and a lease with no target also needs
-`NAMED_OPENINGS`. `KeyLeaseAck` needs only `POPOUT_KEYS`. Each is checked by
-itself: no state follows a lease yet. `TAKES_KEYS` also needs `keys_granted`,
-and is refused on a target outside a popout or with a drag flag. Revision 20's
-codec checks the rest of the commit.
+`NAMED_OPENINGS`. `KeyLeaseAck` needs only `POPOUT_KEYS`. The tracker follows
+one lease at a time: its number, the event ids it shares with pointer events
+and actions, the input sequences across leases, and what is owed an ack. The
+lease stays with its allocation id through a resize. Deadlines and stale acks
+are left to Session. `TAKES_KEYS` also needs `keys_granted`, and is refused on
+a target outside a popout or with a drag flag. Revision 20's codec checks the
+rest of the commit.
 
 The overlay's part of a commit has no codec yet. No client here can offer the
 revision, and no admin version 2 command is implemented.
@@ -1098,7 +1101,8 @@ The codecs are in `src/r21/`. Only their tests contain them; no library does.
 `shell_r21_key_leases.tsv` and `shell_r21_commits.tsv` in `src/tests/` hold
 166, 148, 168, 116, 369 and 109 cases, written without either codec and shared
 byte for byte with the Rust SDK. `shell_r21_traces.tsv` beside them has 47
-traces of the tracker, also shared.
+traces of the tracker and `shell_r21_lease_traces.tsv` has 43 with a lease,
+also shared.
 
 ## Shell revision 20, selection, Limits, scenes and pointer records
 

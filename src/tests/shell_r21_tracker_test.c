@@ -1,5 +1,6 @@
-/* Pointer state and an opening on one connection of draft shell revision 21,
- * from the traces that both SDKs share. */
+/* Pointer state, an opening and a key lease on one connection of draft shell
+ * revision 21, from the traces that both SDKs share. */
+#include "../r21/key_lease.c"
 #include "../r21/tracker.c"
 #include <assert.h>
 #include <stdio.h>
@@ -7,8 +8,10 @@
 
 static const struct sf_r20_place A = {11, 12, 13, 14, 15, 16, 17, 18, 19, 20};
 static const struct sf_r20_place B = {11, 12, 13, 14, 15, 16, 17, 28, 19, 20};
+/* A after a resize of its popout. */
+static const struct sf_r20_place resized = {11, 12, 13, 14, 15, 16, 18, 18, 19, 20};
 
-static struct sf_r21_limits limits(uint64_t extensions, unsigned places)
+static struct sf_r21_limits limits(uint64_t extensions, unsigned places, int keys)
 {
     const uint16_t pointer = (extensions & SF_R20_POINTER) != 0;
     struct sf_r21_limits v;
@@ -20,6 +23,7 @@ static struct sf_r21_limits limits(uint64_t extensions, unsigned places)
     v.base.drag_axis_steps = pointer ? 256 : 0;
     v.base.drag_max_rate_millihz = pointer ? 60000 : 0;
     v.max_named_openings = extensions & SF_R21_OPENINGS ? 8 : 0;
+    v.keys_granted = keys && extensions & SF_R21_KEYS;
     v.opening_list_interval_ms = extensions & SF_R21_OPENINGS ? 1000 : 0;
     return v;
 }
@@ -38,7 +42,7 @@ static struct sophia_sf_action action(char letter, uint64_t id)
     v.presentation_epoch = 14;
     v.interaction_generation = 15;
     v.allocation_id = 16;
-    v.allocation_generation = 17;
+    v.allocation_generation = letter == 'm' ? 18 : 17;
     v.event_id = id;
     if (letter == 'o' || letter == 'O') {
         v.kind = 5;
@@ -46,11 +50,49 @@ static struct sophia_sf_action action(char letter, uint64_t id)
     } else if (letter == 'd') {
         v.kind = 2;
     } else {
-        assert(strchr("cCs", letter));
+        assert(strchr("cCsm", letter));
         v.kind = letter == 's' ? 4 : 1;
         v.target_id = letter == 'C' ? 28 : 18;
         v.target_generation = 19;
         v.action_id = 20;
+    }
+    return v;
+}
+
+/* The key lease event that a letter of the table stands for. */
+static struct sf_r21_key_event key_event(char letter, uint64_t id, uint64_t lease,
+                                         uint64_t sequence)
+{
+    struct sf_r21_key_event v;
+    memset(&v, 0, sizeof(v));
+    v.header.epoch = 7;
+    v.header.sequence = 5;
+    v.transaction = 3;
+    v.grant_content_epoch = 8;
+    v.lease = lease;
+    v.event_id = id;
+    if (strchr("bBJ", letter)) {
+        v.header.kind = SF_R21_KEY_LEASE_BEGIN;
+        v.value.begin.output_id = 11;
+        v.value.begin.output_generation = 12;
+        v.value.begin.candidate_generation = 13;
+        v.value.begin.presentation_epoch = 14;
+        v.value.begin.allocation_id = 16;
+        v.value.begin.allocation_generation = letter == 'J' ? 18 : 17;
+        v.value.begin.target_id = letter == 'B' ? 0 : 18;
+        v.value.begin.target_generation = letter == 'B' ? 0 : 19;
+    } else if (letter == 'f') {
+        v.header.kind = SF_R21_KEY_LEASE_END;
+        v.value.end.reason = 1;
+        v.value.end.last_sequence = sequence;
+    } else {
+        v.header.kind = SF_R21_KEY_LEASE_INPUT;
+        v.value.input.sequence = sequence;
+        v.value.input.issued_mono_usec = 99;
+        v.value.input.kind = SF_R21_KEY_TEXT;
+        v.value.input.repeat = letter == 'r';
+        v.value.input.text.data = (const uint8_t *)"a";
+        v.value.input.text.size = 1;
     }
     return v;
 }
@@ -75,8 +117,9 @@ static int pointer(struct trace *t, char letter, uint64_t id)
     switch (letter) {
     case 'h':
     case 'H':
+    case 'M':
         r.header.kind = SF_R20_POINTER_HOVER;
-        r.value.hover.place = letter == 'h' ? A : B;
+        r.value.hover.place = letter == 'h' ? A : letter == 'H' ? B : resized;
         r.value.hover.state = 1;
         r.value.hover.sequence = ++next.sequences[0];
         break;
@@ -140,6 +183,23 @@ static int step(struct trace *t, const char *text)
     text += 1 + used;
     if (*text == '=') {
         text++;
+        if (letter == 'v')
+            return sf_r21_state_holds_keys(&t->state, id) == (*text == '1') ? 0 : -1;
+        if (letter == 'y') {
+            struct sf_r21_key_ack key;
+            unsigned long long lease, sequence;
+            status = sf_r21_state_key_ack(&t->state, 4, 6, &key);
+            if (*text == '-')
+                return status || memcmp(&t->state, &before, sizeof(before)) ? -1 : 0;
+            assert(sscanf(text, "%llu:%llu", &lease, &sequence) == 2);
+            return status == 1 && key.header.kind == SF_R21_KEY_LEASE_ACK &&
+                           key.header.epoch == 7 && key.header.submission == 6 &&
+                           !key.header.sequence && key.transaction == 4 &&
+                           key.grant_content_epoch == 8 && key.lease == lease &&
+                           key.sequence == sequence
+                       ? 0
+                       : -1;
+        }
         if (letter == 'k') {
             status = sf_r20_pointer_ack(&t->state.pointer, 4, 6, &ack);
             if (*text == '-' ? status : status != 1 || ack.value.ack.kind != *text - '0')
@@ -163,8 +223,18 @@ static int step(struct trace *t, const char *text)
     expected = text[strlen(text) - 1];
     assert(strchr("+!~", expected));
     expected = expected == '+' ? 0 : expected == '!' ? -1 : SF_R20_ANSWERED;
-    if (strchr("hHnpegGt", letter))
+    if (strchr("hHMnpegGt", letter))
         return pointer(t, letter, id) == expected ? 0 : -1;
+    if (strchr("bBJirf", letter)) {
+        unsigned long long lease, sequence = 0;
+        struct sf_r21_key_event e;
+        assert(sscanf(text, ":%llu:%llu", &lease, &sequence) >= 1);
+        e = key_event(letter, id, lease, sequence);
+        if (sf_r21_state_key_event(&t->state, &e) != expected ||
+            (expected && memcmp(&t->state, &before, sizeof(before))))
+            return -1;
+        return same_pointer(&t->state.pointer, &before.pointer) ? 0 : -1;
+    }
     if (letter == 'x') {
         want = action(*text, id);
         want.kind = 3;
@@ -183,14 +253,17 @@ static char name(int set, const struct sf_r20_place *p)
 {
     if (!set)
         return '-';
+    if (!memcmp(p, &resized, sizeof(A)))
+        return 'R';
     assert(!memcmp(p, &A, sizeof(A)) || !memcmp(p, &B, sizeof(B)));
     return p->target_id == 18 ? 'A' : 'B';
 }
 
-static void traces(void)
+static void traces(const char *path, unsigned want_rows, unsigned want_steps)
 {
-    FILE *f = fopen("src/tests/shell_r21_traces.tsv", "r");
-    char line[512], title[64], script[256], end[8], *at;
+    FILE *f = fopen(path, "r");
+    static char line[2048], script[1024];
+    char title[64], end[8], *at;
     unsigned long long extensions;
     unsigned places, rows = 0, steps = 0;
     assert(f);
@@ -199,9 +272,9 @@ static void traces(void)
         struct sf_r21_limits with;
         if (line[0] == '#')
             continue;
-        assert(sscanf(line, "%63s %llx %u\t%255[^\t]\t%7s", title, &extensions, &places, script,
+        assert(sscanf(line, "%63s %llx %u\t%1023[^\t]\t%7s", title, &extensions, &places, script,
                       end) == 5);
-        with = limits(extensions, places);
+        with = limits(extensions, places, strncmp(title, "denied-", 7) != 0);
         memset(&t, 0, sizeof(t));
         sf_r21_state_start(&t.state, &with);
         for (at = strtok(script, " "); at; at = strtok(NULL, " ")) {
@@ -216,12 +289,12 @@ static void traces(void)
         rows++;
     }
     fclose(f);
-    assert(rows == 47 && steps == 247);
+    assert(rows == want_rows && steps == want_steps);
 }
 
 static void shape(void)
 {
-    const struct sf_r21_limits with = limits(SF_R20_POINTER | SF_R21_OPENINGS, 4);
+    const struct sf_r21_limits with = limits(SF_R20_POINTER | SF_R21_OPENINGS, 4, 0);
     struct sf_r21_state s, before;
     struct sf_r20_pointer_state old;
     struct sophia_sf_action v;
@@ -254,10 +327,47 @@ static void shape(void)
     assert(sf_r20_pointer_action(&old, &v) == -1);
 }
 
+/* Each of the three events under another grant, and some the codec refuses. */
+static void key_shape(void)
+{
+    const struct sf_r21_limits with = limits(SF_R21_KEYS, 4, 1);
+    struct sf_r21_state s, before;
+    struct sf_r21_key_event v, good;
+    struct sf_r21_key_ack ack;
+    unsigned i;
+    sf_r21_state_start(&s, &with);
+#define REFUSED(change)                                                                            \
+    do {                                                                                           \
+        before = s;                                                                                \
+        v = good;                                                                                  \
+        change;                                                                                    \
+        assert(sf_r21_state_key_event(&s, &v) == -1 && !memcmp(&s, &before, sizeof(s)));           \
+    } while (0)
+    for (i = 0; i < 3; i++) {
+        good = key_event("bif"[i], i + 1, 1, i != 0);
+        REFUSED(v.header.epoch = 6);
+        REFUSED(v.grant_content_epoch = 6);
+        REFUSED(v.lease = 0);
+        REFUSED(v.event_id = 0);
+        REFUSED(v.header.sequence = 0);
+        REFUSED(v.header.kind = SF_R21_KEY_LEASE_ACK);
+        assert(!sf_r21_state_key_event(&s, &good));
+    }
+#undef REFUSED
+    assert(sf_r21_state_key_event(NULL, &good) == -4 && sf_r21_state_key_event(&s, NULL) == -4);
+    assert(!sf_r21_state_holds_keys(NULL, 16) && !sf_r21_state_holds_keys(&s, 0));
+    assert(sf_r21_state_key_ack(NULL, 4, 6, &ack) == -4);
+    assert(sf_r21_state_key_ack(&s, 0, 6, &ack) == -4);
+    assert(sf_r21_state_key_ack(&s, 4, 0, &ack) == -4);
+    assert(sf_r21_state_key_ack(&s, 4, 6, NULL) == -4);
+}
+
 int main(void)
 {
-    traces();
+    traces("src/tests/shell_r21_traces.tsv", 47, 247);
+    traces("src/tests/shell_r21_lease_traces.tsv", 43, 438);
     shape();
-    puts("shell revision 21 tracker: 47 traces, 247 steps: ok");
+    key_shape();
+    puts("shell revision 21 tracker: 90 traces, 685 steps: ok");
     return 0;
 }

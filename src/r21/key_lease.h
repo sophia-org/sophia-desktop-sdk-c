@@ -4,7 +4,7 @@
  * the client's ack. Private like selection.h: no client uses them.
  *
  * Each codec checks one record by itself. That a lease number rises, that input
- * sequences have no gap and what an ack settles are left to the caller. */
+ * sequences have no gap and what is owed an ack are for tracker.h. */
 #include "selection.h"
 
 enum {
@@ -59,6 +59,9 @@ int sf_r21_key_event_encode(void *dst, size_t capacity, const struct sf_r21_limi
                             const struct sf_r21_key_event *event, size_t *written);
 int sf_r21_key_event_decode(const void *src, size_t bytes, const struct sf_r21_limits *limits,
                             struct sf_r21_key_event *out);
+/* The same rules for values that are not encoded: 0 or -1. */
+int sf_r21_key_event_check(const struct sf_r21_key_event *event,
+                           const struct sf_r21_limits *limits);
 /* An ack needs only SF_R21_KEYS. One that no lease waits for has no effect, and
  * one that Session cannot place ends the lease and not the connection, so
  * neither is malformed. */

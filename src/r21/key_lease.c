@@ -40,6 +40,11 @@ static int event_ok(const struct sf_r21_key_event *v, const struct sf_r21_limits
     return v->value.end.reason >= 1 && v->value.end.reason <= 11;
 }
 
+int sf_r21_key_event_check(const struct sf_r21_key_event *v, const struct sf_r21_limits *limits)
+{
+    return event_bytes(v->header.kind) && event_ok(v, limits) ? 0 : -1;
+}
+
 static void put_start(uint8_t *b, size_t size, const struct sophia_sf_header *h,
                       uint64_t transaction, uint64_t content_epoch)
 {
@@ -74,7 +79,7 @@ int sf_r21_key_event_encode(void *dst, size_t capacity, const struct sf_r21_limi
     if (!dst || !limits || !v || !written)
         return -4;
     size = event_bytes(v->header.kind);
-    if (!size || !event_ok(v, limits))
+    if (sf_r21_key_event_check(v, limits))
         return -1;
     if (capacity < size)
         return -4;
@@ -147,7 +152,7 @@ int sf_r21_key_event_decode(const void *src, size_t bytes, const struct sf_r21_l
     }
     v.lease = sf_get(x, 8);
     v.event_id = sf_get(x + 8, 8);
-    if (!event_ok(&v, limits))
+    if (sf_r21_key_event_check(&v, limits))
         return -1;
     *out = v;
     return 0;
