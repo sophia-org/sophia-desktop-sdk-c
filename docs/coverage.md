@@ -758,16 +758,23 @@ headers and ordinary libraries with the golden records and a socket pair.
 [Ownership and test limits](../src/st1/README.md#private-bar-and-popout-control)
 describe what still needs a live Session.
 
-## Shell revision 22 draft, output bindings only
+## Shell revision 22 draft, selection, Limits and output bindings
 
 Draft only. The [shell draft](../spec/sophia-shell-r22.md) gives one bar
-connection a bar on every output. A private codec in `src/r22/` reads and
-writes its `OutputBindings` object, kind 9. Only its test builds it. The
-libraries do not contain it, and no client can select revision 22.
+connection a bar on every output. Two private codecs in `src/r22/` cover the
+offer, the answer and the 360-byte Limits file, and the `OutputBindings`
+object, kind 9. Only their tests build them. The libraries do not contain
+them, and no client can select revision 22.
+
+Selection covers the first Linux host's two choices: the base, alone or with
+`TARGET_POINTER`. Limits accepts one to three sources. An overlay, named
+openings and popout keys cannot be offered, and their Limits fields must be 0.
+`src/tests/shell_r22_selection.tsv` holds the cases, shared byte for byte with
+the Rust SDK and written without either codec.
 
 `src/tests/shell_r22_bindings.tsv` holds whole files, written from the layout
 without the codec. Each row names the golden row it comes from, or `-`.
-Negotiation, Limits, `ObjectPublished` of kind 9, reading the
+Attaching at revision 22, `ObjectPublished` of kind 9, reading the
 `output-bindings` file, allocation and discovery have no code yet.
 
 ## Shell revision 21 and admin version 2 drafts
