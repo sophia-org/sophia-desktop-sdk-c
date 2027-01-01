@@ -803,8 +803,7 @@ own faults:
   them, with the grant first. The test holds this SDK's reading of the draft's
   six lines.
 
-Sophia has settled three points that the copy of the draft in `spec/` does not
-have yet. No wire value changes:
+The draft settles three points of a request. No wire value changes:
 
 - Lines 3 and 4 look up the output by id alone. Line 5 compares its generation.
 - Session checks that the request id rises after the grant and before line 1. A
@@ -828,10 +827,21 @@ session reads the record yet. The decoder refuses:
 - an allocation id twice, two bars with one output, source or binding, a second
   popout or overlay, and either of these without the row of its parent bar
 
-The client still has to compare the connection, grant, channel and granted number
-of sources, and match each row to `OutputBindings` and to a grant that it holds.
-The draft does not say that the three numbers of the prefix are nonzero. Both
-SDKs refuse zero.
+A zero connection, grant or channel is refused, also when there are no rows.
+
+`src/r22/matching.c` compares a decoded `SP2D` with `Outputs`, `OutputBindings`
+and the grants a client holds. It changes nothing and decides nothing. Each row
+is held, not granted to us yet, of a newer binding, stale, retiring or a
+mismatch. Only a held row may be used. Three reports stand beside the rows:
+
+- whether `Outputs` and `OutputBindings` have the same facts and agree
+- held grants that have no row
+- Bound bindings that have no bar yet, which is no mismatch
+
+`src/tests/shell_r22_matching.tsv` is shared with the Rust SDK. The draft does
+not say what a client does after a mismatch, or with a held grant that has no
+row. It does not say how to treat a source above `max_bar_sources` on a binding
+that the client has not read. No session calls the check, so nothing acts on it.
 
 ## Shell revision 21 and admin version 2 drafts
 
