@@ -858,9 +858,27 @@ accepted record gives rows to use. It keeps what the matching said of each row.
 - A pixel loan starts only from a row of a judged record, for the same connection
   and number of sources. A refusal uses no loan number and no resource id.
 
-The draft does not say whether a client reads again or ends the connection after
-a refusal, or what it does when `Outputs` and `OutputBindings` contradict each
-other under the same facts. Nothing here decides either, and no session calls it.
+`src/r22/client.c` joins `Outputs`, `OutputBindings`, the grants and the last
+`SP2D` record of one connection, from the bytes that were read. It follows the
+rulings for the private trial, which the draft does not contain yet. Two tables
+are shared with the Rust SDK: `src/tests/shell_r22_joined.tsv` and
+`src/tests/shell_r22_client.tsv`.
+
+- A proven contradiction ends the client for good: a refused `SP2D` record, two
+  files that disagree under the same facts, a file or grant that is malformed or of
+  another connection or grant, a publication that goes back, or a grant that breaks
+  the draft's rules for ids, generations and bindings.
+- `Outputs` with the same facts must list the same outputs with the same generation,
+  size and scale. Their order and the transaction number do not count.
+- Different facts are a race. While they differ, or while an announcement is newer
+  than the file that was read, no new bar and no change of an allocation may be
+  asked for. Offers on held bars, their settlement and releases go on. A file that
+  was opened before the newer announcement is still valid.
+- It sets no time limit, sends nothing and closes nothing. After the end the caller
+  closes the connection, and does not reuse a source whose loan had not ended.
+
+No session calls it. Writing `SP1O` and choosing which bar goes first are not
+decided here.
 
 `src/r22/frame.c` holds the codecs of `FrameStreamOpen`, `FrameStreamClose`,
 `FrameStreamOpened`, `FrameStreamClosed`, `FrameCommit` and `FrameOutcome`. Their

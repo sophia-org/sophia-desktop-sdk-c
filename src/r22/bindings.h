@@ -4,6 +4,7 @@
  * draft in spec/sophia-shell-r22.kdl. Private: only its
  * test and the OUTPUT_BAR=1 trial build this; the ordinary libraries do not
  * contain it, and no ordinary client offers the revision. */
+#include "../sophia_shell_files.h"
 #include <stddef.h>
 #include <stdint.h>
 
@@ -34,4 +35,7 @@ int sf_r22_bindings_encode(void *dst, size_t capacity, uint32_t max_bar_sources,
                            const struct sf_r22_bindings *bindings, size_t *written);
 int sf_r22_bindings_decode(const void *src, size_t bytes, uint32_t max_bar_sources,
                            struct sf_r22_bindings *out);
+/* One whole ObjectPublished event of any object kind, also of OutputBindings, which
+ * the older codec does not know. Returns 0, or -1. */
+int sf_r22_published_decode(const void *src, size_t bytes, struct sophia_sf_record *out);
 #endif

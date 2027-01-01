@@ -116,3 +116,21 @@ int sf_r22_bindings_decode(const void *src, size_t bytes, uint32_t sources,
     *out = v;
     return 0;
 }
+
+int sf_r22_published_decode(const void *src, size_t bytes, struct sophia_sf_record *out)
+{
+    uint8_t b[SOPHIA_SF_HEADER_BYTES + 24];
+    uint16_t kind;
+    if (!src || !out || bytes != sizeof(b))
+        return -1;
+    memcpy(b, src, sizeof(b));
+    if (sf_get(b + 6, 2) != SOPHIA_SF_OBJECT_PUBLISHED)
+        return -1;
+    kind = (uint16_t)sf_get(b + SOPHIA_SF_HEADER_BYTES, 2);
+    if (kind == SF_R22_OUTPUT_BINDINGS)
+        sf_put(b + SOPHIA_SF_HEADER_BYTES, SOPHIA_SF_OUTPUTS, 2);
+    if (sophia_sf_decode(b, sizeof(b), out))
+        return -1;
+    out->value.object_published.object_kind = kind;
+    return 0;
+}

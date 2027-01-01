@@ -32,18 +32,8 @@ int sf_r22_bar_limits(struct sophia_sf_client *c, size_t bytes)
 
 int sf_r22_bar_event(const uint8_t *b, size_t n, struct sophia_sf_record *r)
 {
-    uint8_t copy[SOPHIA_SF_HEADER_BYTES + 24];
-    const uint8_t *body = b + SOPHIA_SF_HEADER_BYTES;
-    if (sf_get(b + 6, 2) == SOPHIA_SF_OBJECT_PUBLISHED && n == sizeof(copy) &&
-        sf_get(body, 2) == SF_R22_OUTPUT_BINDINGS) {
-        /* The older codec does not know the kind that this record names. */
-        memcpy(copy, b, n);
-        sf_put(copy + SOPHIA_SF_HEADER_BYTES, SOPHIA_SF_OUTPUTS, 2);
-        if (sophia_sf_decode(copy, n, r))
-            return -1;
-        r->value.object_published.object_kind = SF_R22_OUTPUT_BINDINGS;
-        return 0;
-    }
+    if (sf_get(b + 6, 2) == SOPHIA_SF_OBJECT_PUBLISHED)
+        return sf_r22_published_decode(b, n, r);
     return sophia_sf_decode(b, n, r) ? -1 : 0;
 }
 
