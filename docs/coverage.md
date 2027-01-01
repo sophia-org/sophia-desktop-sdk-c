@@ -767,7 +767,8 @@ object, kind 9. Only their tests build them. The libraries do not contain
 them, and no client can select revision 22.
 
 Selection covers the first Linux host's two choices: the base, alone or with
-`TARGET_POINTER`. Limits accepts one to three sources. An overlay, named
+`TARGET_POINTER`. Limits accepts one to three sources, and exactly one panel
+per output. Its envelope and body must name the same connection. An overlay, named
 openings and popout keys cannot be offered, and their Limits fields must be 0.
 `src/tests/shell_r22_selection.tsv` holds the cases, shared byte for byte with
 the Rust SDK and written without either codec.

@@ -104,7 +104,7 @@ static void table(uint8_t *plain, uint8_t *pointer)
         }
     }
     fclose(f);
-    assert(offers == 25 && replies == 12 && limits == 48 && accepted == 7);
+    assert(offers == 25 && replies == 12 && limits == 49 && accepted == 7);
 }
 
 /* Values named by hand, so that two swapped fields cannot cancel out. */
@@ -163,6 +163,7 @@ static void refusals(const uint8_t *plain, const uint8_t *pointer)
     REFUSED(v.base.drag_granted = 0);
     REFUSED(v.base.base.max_candidate_targets = 129);
     REFUSED(v.base.base.max_popout_extent_px = 2049);
+    REFUSED(v.base.base.max_panels_per_output = 0);
     REFUSED(v.base.base.max_panels_per_output = 2);
     REFUSED(v.base.header.epoch = 0);
     REFUSED(v.base.header.epoch = 6);

@@ -48,10 +48,10 @@ int sf_r22_reply(const struct sophia_sf_negotiate *offer, const struct sophia_sf
                : -1;
 }
 
-/* The revision 20 codec leaves this to its caller. */
-static int same_epoch(const struct sf_r20_limits *v)
+/* Rules of revision 22 that the revision 20 codec does not have. */
+static int base_ok(const struct sf_r20_limits *v)
 {
-    return v->header.epoch == v->base.grant_connection_epoch;
+    return v->header.epoch == v->base.grant_connection_epoch && v->base.max_panels_per_output == 1;
 }
 
 int sf_r22_limits_encode(void *dst, size_t capacity, uint64_t extensions,
@@ -62,7 +62,7 @@ int sf_r22_limits_encode(void *dst, size_t capacity, uint64_t extensions,
     int status;
     if (!dst || !v || !written || capacity < sizeof(b) || extensions & ~SF_R20_POINTER)
         return -4;
-    if (!v->max_bar_sources || v->max_bar_sources > MAX_SOURCES || !same_epoch(&v->base))
+    if (!v->max_bar_sources || v->max_bar_sources > MAX_SOURCES || !base_ok(&v->base))
         return -1;
     status = sf_r20_limits_encode(b, sizeof(b), extensions, &v->base, &n);
     if (status)
@@ -93,7 +93,7 @@ int sf_r22_limits_decode(const void *src, size_t bytes, uint64_t extensions,
         return -1;
     memcpy(base, b, sizeof(base));
     sf_put(base, sizeof(base), 4);
-    if (sf_r20_limits_decode(base, sizeof(base), extensions, &v.base) || !same_epoch(&v.base))
+    if (sf_r20_limits_decode(base, sizeof(base), extensions, &v.base) || !base_ok(&v.base))
         return -1;
     *out = v;
     return 0;
