@@ -8,16 +8,6 @@
 #include <stdlib.h>
 
 static struct bars bars;
-static struct {
-    unsigned submits, writes, acks, offers, requests, releases;
-    uint64_t allocation, event;
-    int hold;    /* keep source 1 after SP1Q */
-    int end;     /* Session ends a popout itself: 1 when it is off the screen, 2 as a release comes */
-    uint8_t held[128], offer[16][128], opened[3][512];
-    unsigned tone[3], frames[3];
-    uint64_t candidate[3], popout;
-} host;
-
 static uint64_t fnv(const uint8_t *b, size_t n)
 {
     uint64_t h = UINT64_C(0xcbf29ce484222325);
@@ -45,6 +35,16 @@ static void same_picture(const uint8_t *b, unsigned source, int is_popout, unsig
 }
 
 #ifndef BARS_PARTS /* r22_change_test.c takes the parts only */
+static struct {
+    unsigned submits, writes, acks, offers, requests, releases;
+    uint64_t allocation, event;
+    int hold;    /* keep source 1 after SP1Q */
+    int end;     /* Session ends a popout itself: 1 when it is off the screen, 2 as a release comes */
+    uint8_t held[128], offer[16][128], opened[3][512];
+    unsigned tone[3], frames[3];
+    uint64_t candidate[3], popout;
+} host;
+
 static void ended(struct rig *r)
 {
     uint8_t q[512] = {0};
