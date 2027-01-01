@@ -12,6 +12,9 @@ enum { GRANTED = 1, REFUSED = 2, INVALIDATED = 4 };
 enum { ACCEPTED = 2 };
 enum { PREPARED = 1, PRESENTED = 2 };
 enum { CANCELLED = 11 }; /* the reason */
+/* A cancelled picture is offered once more. Session may be short of memory for long, so
+ * after that only a click on the bar allows another try. */
+enum { TRIES = 2 };
 
 static int fail(const char *what)
 {
@@ -160,9 +163,11 @@ static int action(struct bars *b, const struct sophia_sf_action *a)
     }
     line("r22 action %llu %llu\n", (unsigned long long)a->output_id,
          (unsigned long long)a->target_id);
-    if (a->target_id == 1)
+    if (a->target_id == 1) {
         b->bar[i - 1].repaints++;
-    else if ((!b->popout.allocation && !b->popout.request) || b->popout.closing)
+        if (b->bar[i - 1].cancelled >= TRIES)
+            b->bar[i - 1].cancelled = TRIES - 1;
+    } else if ((!b->popout.allocation && !b->popout.request) || b->popout.closing)
         b->wish = i;
     return 0;
 }
@@ -224,10 +229,16 @@ static int status(struct bars *b, const struct sophia_sf_resource_status *v)
         if (!b->bar[i].lent || l->resource_id != v->resource_id ||
             l->resource_generation != v->resource_generation)
             continue;
-        if (v->status != ACCEPTED)
-            return not_lent(b, i + 1, l->row.role,
-                            l->row.role == POPOUT && v->reason == CANCELLED);
+        if (v->status != ACCEPTED) {
+            if (l->row.role == BAR && v->reason == CANCELLED) {
+                b->bar[i].painted = 0; /* the repaint is still owed */
+                b->bar[i].cancelled++;
+            }
+            return not_lent(b, i + 1, l->row.role, v->reason == CANCELLED);
+        }
         b->bar[i].lent = 0;
+        if (l->row.role == BAR)
+            b->bar[i].cancelled = 0;
         return 0;
     }
     return 0;
@@ -461,8 +472,9 @@ static int draw(struct bars *b, uint32_t source)
     const int popout = b->popout.binding == v->binding && b->popout.allocation && !b->popout.closing &&
                        !b->popout.painted;
     /* One repaint at a time, so that each of them is seen. */
-    const int bar = !v->painted ||
-                    (v->repaints && s && p && p->loan.resource_id == s->shown[0].id &&
+    const int bar = (!v->painted && v->cancelled < TRIES &&
+                     (!v->cancelled || bound(b, v->binding))) ||
+                    (v->painted && v->repaints && s && p && p->loan.resource_id == s->shown[0].id &&
                      p->loan.resource_generation == s->shown[0].generation && !s->next[0].id);
     uint32_t role = v->filled;
     uint8_t *pixels;

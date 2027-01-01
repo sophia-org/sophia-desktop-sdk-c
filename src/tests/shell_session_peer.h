@@ -33,7 +33,7 @@ struct peer {
     uint32_t fids[64];
     uint8_t files[64];
     unsigned fid_count;
-    uint8_t journal[49152];
+    uint8_t journal[65536];
     size_t journal_used;
     uint64_t sequence, acked;
     uint64_t accepted_sequence;
@@ -93,9 +93,9 @@ struct peer {
     uint32_t status_open_error, status_read_error;
     /* owned-ring-v1: every write recorded; ring_error[i] answers write i
      * with Rlerror instead of Rwrite; ring_open_error refuses Tlopen. */
-    uint8_t ring_bytes[16][152];
-    size_t ring_used[16];
-    uint32_t ring_error[16], ring_open_error;
+    uint8_t ring_bytes[32][152];
+    size_t ring_used[32];
+    uint32_t ring_error[32], ring_open_error;
     unsigned ring_writes, ring_walks, ring_clunks;
     /* The panel profile reads 136 bytes and may get 88. Hold its write reply. */
     size_t discovery_bytes;
@@ -680,7 +680,7 @@ static inline void peer_request(struct peer *p, const uint8_t *m, size_t size)
             unsigned i = p->ring_writes++;
             if (file == F_PIXEL_PULL)
                 assert(!p->discovery && count == 128 && !memcmp(body + 16, "SP1O", 4));
-            assert(i < 16 && offset == 0 && count <= sizeof(p->ring_bytes[0]));
+            assert(i < 32 && offset == 0 && count <= sizeof(p->ring_bytes[0]));
             memcpy(p->ring_bytes[i], body + 16, count);
             p->ring_used[i] = count;
             if (p->hold_ring)

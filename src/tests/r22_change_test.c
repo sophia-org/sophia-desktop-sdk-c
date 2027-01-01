@@ -423,12 +423,101 @@ static void crossings(void)
     stop(&r);
 }
 
+/* The held loan of output 2 is cancelled, with its binding still Bound. */
+static void cancel(struct rig *r)
+{
+    assert(now.hold == 2);
+    now.hold = 1;
+    picture(r, now.held, 4);
+    control(r, now.held, R | CANCELLED);
+}
+/* A click on output 2, whose picture waits at Session. */
+static void lend_and_hold(struct rig *r)
+{
+    const unsigned frames = now.frames[B], offers = now.offers;
+    now.hold = 1;
+    click(r, B, 1);
+    assert(now.hold == 2 && now.offers == offers + 1 && now.frames[B] == frames);
+}
+
+/* Session has no memory for a copy: it cancels the loan, and the bar stays as it is. */
+static void pressure(uint64_t mask)
+{
+    struct rig r;
+    uint8_t first[128];
+    unsigned frames, offers;
+    start(&r, mask);
+    /* Once more, by itself, with the next numbers. */
+    lend_and_hold(&r);
+    other_goes_on(&r);
+    memcpy(first, now.held, 128);
+    now.tone[B]--; /* the same picture again */
+    frames = now.frames[B], offers = now.offers;
+    cancel(&r);
+    go(&r);
+    assert(now.hold == 2 && now.offers == offers + 1 && now.frames[B] == frames);
+    assert(peer_get(now.held + 32, 8) > peer_get(first + 32, 8) &&
+           peer_get(now.held + 40, 8) == peer_get(first + 40, 8) &&
+           peer_get(now.held + 48, 8) == peer_get(first + 48, 8) + 1);
+    now.hold = 0;
+    now.picture[peer_get(now.held + 40, 8)].live = 1;
+    picture(&r, now.held, 2);
+    control(&r, now.held, R);
+    go(&r);
+    assert(now.frames[B] == frames + 1 && now.offers == offers + 1);
+    /* Cancelled again, it waits for the next click, which then shows both repaints. */
+    lend_and_hold(&r);
+    now.tone[B]--;
+    cancel(&r);
+    go(&r);
+    now.tone[B]--;
+    frames = now.frames[B], offers = now.offers;
+    cancel(&r);
+    go(&r);
+    other_goes_on(&r);
+    assert(now.offers == offers + 1 && now.frames[B] == frames);
+    now.hold = 0;
+    click(&r, B, 1);
+    assert(now.frames[B] == frames + 2 && now.tone[B] == 4);
+    /* The output goes with the cancellation: nothing more is offered on it. */
+    lend_and_hold(&r);
+    offers = now.offers;
+    cancel(&r);
+    now.hold = 0;
+    publish(&r, 0, SF_R22_RETIRING, 0);
+    go(&r);
+    assert(now.offers == offers);
+    settle_output(&r, 7);
+    go(&r);
+    assert(now.offers == offers);
+    publish(&r, 0, 0, 0);
+    go(&r);
+    comes(&r);
+    /* The client has tried again before it hears that. */
+    lend_and_hold(&r);
+    now.hold = 2;
+    r.p.ring_error[r.p.ring_writes] = 116;
+    cancel(&r);
+    now.hold = 0;
+    offers = r.p.ring_writes;
+    go(&r);
+    other_goes_on(&r);
+    assert(r.p.ring_writes == offers + 2); /* the refused one, and that of output 1 */
+    goes(&r, 0);
+    publish(&r, 0, 0, 0);
+    go(&r);
+    comes(&r);
+    stop(&r);
+}
+
 int main(void)
 {
     load();
+    pressure(0);
+    pressure(SF_R20_POINTER);
     sequence(0);
     sequence(SF_R20_POINTER);
     crossings();
-    puts("revision 22 change of outputs: both masks, and three crossings passed");
+    puts("revision 22 change of outputs: both masks, cancelled loans and three crossings passed");
     return 0;
 }
