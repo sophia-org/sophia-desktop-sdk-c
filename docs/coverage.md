@@ -781,7 +781,7 @@ without the codec. Each row names the golden row it comes from, or `-`.
 revision 22 without extensions, accepts `ObjectPublished` of kind 9 and reads
 `output-bindings`. It tells publications apart by qid, because the facts
 generation can repeat, and requires a higher `bindings_revision` for each new
-qid. A file with a broken layout, another connection or content epoch, other
+qid. A repeated qid with other facts or another revision is refused. A file with a broken layout, another connection or content epoch, other
 facts than announced or an old revision ends the session. Bindings newer than
 the caller's `Outputs` are delivered; the caller waits until the two agree.
 `src/tests/shell_r22_objects.tsv` holds the shared records. The test host is
@@ -789,7 +789,32 @@ scripted: no Sophia host offers revision 22 yet. This build cannot be installed
 and cannot be joined with `TARGET_POINTER=1`.
 
 The session only reads. It refuses every submission and ends on an event of a
-later slice. Allocation, discovery, pixels and input have no code yet.
+later slice. Discovery, pixels and input have no code yet.
+
+`src/r22/allocation.c` holds the codecs of `AllocationRequest` and
+`AllocationResult` with `binding_generation`, 176 and 208 bytes with the
+envelope. `src/tests/shell_r22_allocations.tsv` is shared with the Rust SDK. No
+session uses these codecs, so no allocation can be submitted. Each layer has its
+own faults:
+
+- The codec refuses a wrong size, a zero binding generation, a nonzero
+  `opening_event_id`, role 4 and everything the older layout refuses.
+- A foreign grant and a generation that was never issued decode. Session judges
+  them, with the grant first. The test holds this SDK's reading of the draft's
+  six lines.
+
+The draft leaves these points open. This SDK adds nothing to the wire for them:
+
+- Lines 3 and 4 name an output without saying whether its generation counts. We
+  compare the id alone, because line 5 names the generation separately. Today's
+  Session compares both, and answers OutputLost where line 5 says Stale.
+- It does not place the rule that request ids rise among the six lines, or say
+  whether a request refused by lines 1 to 5 uses up its id.
+- No contract says how the generation of an allocation changes with operation 2.
+  Session adds one. Matching a result to its request waits for the slice that
+  submits requests.
+- Reasons 7, 8 and 12 are the only ones named for status 4. The codec accepts
+  any reason up to 12 there, as it does at earlier revisions.
 
 ## Shell revision 21 and admin version 2 drafts
 
