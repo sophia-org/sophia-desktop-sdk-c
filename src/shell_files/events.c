@@ -42,6 +42,10 @@ int sf_session_event_parse(struct sophia_sf_client *c)
     if (sf_session_pointer(c) && sf_r20_session_follow(c, n))
         return SOPHIA_9P_INVALID;
 #endif
+#ifdef SOPHIA_OUTPUT_BAR
+    if (sf_session_output_bar(c) && c->have_limits && sf_r22_bar_heard(c, r))
+        return SOPHIA_9P_INVALID;
+#endif
     if (pull_profile(c) && (r->header.sequence != c->sequence + 1 ||
                             sf_panel_event(c->panel, r, c->event_bytes, n)))
         return SOPHIA_9P_INVALID;

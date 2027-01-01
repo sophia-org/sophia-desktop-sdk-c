@@ -45,6 +45,10 @@ int sophia_sf_client_object(struct sophia_sf_client *c, uint16_t kind, uint64_t 
     c->object_probe = 0;
     c->object_stage = 1;
     c->object_status = 0;
+#ifdef SOPHIA_OUTPUT_BAR
+    if (sf_session_output_bar(c))
+        sf_r22_bar_opening(c, kind);
+#endif
     return 0;
 }
 int sf_session_object_drive(struct sophia_sf_client *c)
@@ -164,6 +168,8 @@ int sf_session_object_reply(struct sophia_sf_client *c, const struct sophia_9p_r
 #ifdef SOPHIA_OUTPUT_BAR
     if (c->object_kind == SF_R22_OUTPUT_BINDINGS)
         return sf_r22_bar_bindings(c, n) ? object_bad(c) : object_finish(c, 0);
+    if (c->object_kind == SOPHIA_SF_OUTPUTS && sf_session_output_bar(c) && sf_r22_bar_outputs(c, n))
+        return SOPHIA_9P_INVALID;
 #endif
     if ((
 #ifdef SOPHIA_TARGET_POINTER

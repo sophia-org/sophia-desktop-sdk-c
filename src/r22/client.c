@@ -8,7 +8,7 @@ int sf_r22_client_init(struct sf_r22_client *c, uint64_t connection_epoch, uint6
                        uint64_t channel, const struct sf_r22_limits *limits, uint64_t extensions)
 {
     const struct sophia_sf_limits *v = limits ? &limits->base.base : NULL;
-    if (!c || !connection_epoch || !content_epoch || !channel || !v || !limits->max_bar_sources ||
+    if (!c || !connection_epoch || !content_epoch || !v || !limits->max_bar_sources ||
         limits->max_bar_sources > 3 || !v->max_allocations_total || !v->max_allocations_per_output)
         return -4;
     memset(c, 0, sizeof(*c));

@@ -36,8 +36,10 @@ struct sf_r22_client {
     struct sf_r22_record record;
 };
 
-/* The decoded Limits and the selected extensions. An overlay needs both CONTENT_OVERLAY
- * and max_overlays 1. Returns 0, or -4 for a bad argument. */
+/* `channel` is 0 while the pixel channel is not known. Every SP2D record is then foreign
+ * and ends the client. Limits are the decoded ones, and `extensions` the selected ones. An
+ * overlay needs both CONTENT_OVERLAY and max_overlays 1. Returns 0, or -4 for a bad
+ * argument. */
 int sf_r22_client_init(struct sf_r22_client *, uint64_t connection_epoch, uint64_t content_epoch,
                        uint64_t channel, const struct sf_r22_limits *, uint64_t extensions);
 
@@ -46,7 +48,8 @@ int sf_r22_client_init(struct sf_r22_client *, uint64_t connection_epoch, uint64
  *
  * An ObjectPublished event, envelope included. Other objects change nothing. */
 int sf_r22_client_announced(struct sf_r22_client *, const void *src, size_t bytes);
-/* One of the two files was opened. Only one can be open of each. A file that was opened
+/* The open of one of the two files is being requested. Tell it then and not at the answer,
+ * because an announcement can cross it. Only one can be open of each. A file that was opened
  * before a newer announcement is still valid when its read finishes. */
 int sf_r22_client_opened(struct sf_r22_client *, int file);
 /* The whole open file, with the qid that it was opened at. */

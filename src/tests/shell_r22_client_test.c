@@ -507,7 +507,7 @@ static void arguments(void)
     assert(sf_r22_client_init(NULL, 1, 1, 1, &v, 0) == -4);
     assert(sf_r22_client_init(&c, 0, 1, 1, &v, 0) == -4);
     assert(sf_r22_client_init(&c, 1, 0, 1, &v, 0) == -4);
-    assert(sf_r22_client_init(&c, 1, 1, 0, &v, 0) == -4);
+    assert(!sf_r22_client_init(&c, 1, 1, 0, &v, 0)); /* the channel is not known yet */
     assert(sf_r22_client_init(&c, 1, 1, 1, NULL, 0) == -4);
     assert(start(&c, 0, 0) == -4 && start(&c, 4, 0) == -4);
     v.base.base.max_allocations_total = 0;

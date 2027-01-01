@@ -364,7 +364,8 @@ static void refusals(void)
     assert(!fetch(&r, BINDINGS, 5, 0x901));
     serve(&r, BINDINGS, "bindings-2", 0x901);
     ends(&r, 5, 0x901, "changed file");
-    /* The same qid announced again, where only the facts are newer. */
+    /* The same qid announced again, where only the facts are newer. The announcement
+     * already ends it, so the file is not opened again. */
     assert(!strcmp(row("reused-qid")->session, "bar-22-read"));
     open_first(&r);
     assert(!fetch(&r, BINDINGS, 5, 0x901));
@@ -372,18 +373,19 @@ static void refusals(void)
     peer_put(big + 32 + 8, 6, 8);
     peer_put(big + 32 + 16, 0x901, 8);
     peer_raw(&r.p, big, row("say-bindings-2")->size);
-    hear(&r, BINDINGS, 6, 0x901);
     serve(&r, BINDINGS, "reused-qid", 0x901);
-    ends(&r, 6, 0x901, "reused qid");
+    rig_run(&r, 8);
+    assert(sophia_ss_state(&r.s) == SOPHIA_SS_FAILED && r.p.pin_opens == 1);
+    rig_close(&r);
     /* Older facts with a newer revision. */
     open_first(&r);
-    serve(&r, BINDINGS, "bindings-3", 0x901);
+    serve(&r, BINDINGS, "bindings-3", 0x903);
     assert(!fetch(&r, BINDINGS, 0, 0) && revision(&r) == 3);
     memcpy(big, row("bindings-2")->bytes, row("bindings-2")->size);
     peer_put(big + 32 + 40, 4, 8);
     r.p.object_data[BINDINGS] = big;
     r.p.object_bytes[BINDINGS] = row("bindings-2")->size;
-    r.p.object_qids[BINDINGS] = 0x902;
+    r.p.object_qids[BINDINGS] = 0x904;
     ends(&r, 0, 0, "older facts");
     /* Above the size limit, cut short, and a byte after the whole file. */
     for (i = 0; i < 3; i++) {
@@ -404,6 +406,193 @@ static void refusals(void)
     r.p.bindings_shown = 0;
     assert(fetch(&r, BINDINGS, 5, 0x901) == SOPHIA_9P_INVALID && r.s.files.remote_error == 2);
     assert(sophia_ss_state(&r.s) == SOPHIA_SS_READY && sophia_ss_ack_limit(&r.s) == 3);
+    rig_close(&r);
+}
+
+/* The bindings a new bar may be asked for now, in the order of their generations. */
+static const char *may_ask(const struct rig *r)
+{
+    static char text[8];
+    unsigned i, n = 0;
+    for (i = 1; i < 6; i++)
+        if (sf_r22_client_may_ask(sf_r22_session_client(&r->s), i))
+            text[n++] = (char)('0' + i);
+    text[n] = 0;
+    return text;
+}
+static int asks_for(const struct rig *r, const char *want, int files)
+{
+    return !strcmp(may_ask(r), want) &&
+           sf_r22_client_to_read(sf_r22_session_client(&r->s)) == files;
+}
+/* Both files of facts 5, over the wire. */
+static void fresh(struct rig *r, const char *say_bindings, const char *bindings, uint64_t qid)
+{
+    open_bar(r);
+    assert(asks_for(r, "", SF_R22_READ_OUTPUTS | SF_R22_READ_BINDINGS));
+    serve(r, SOPHIA_SF_OUTPUTS, "outputs-5", 0x501);
+    serve(r, BINDINGS, bindings, qid);
+    say(r, "say-outputs-5");
+    hear(r, SOPHIA_SF_OUTPUTS, 5, 0x501);
+    assert(!fetch(r, SOPHIA_SF_OUTPUTS, 5, 0x501) && asks_for(r, "", SF_R22_READ_BINDINGS));
+    say(r, say_bindings);
+    hear(r, BINDINGS, 5, qid);
+    assert(asks_for(r, "", SF_R22_READ_BINDINGS));
+    assert(!fetch(r, BINDINGS, 5, qid));
+}
+
+/* The two feeds joined. The Rust SDK runs the same sequences on the same rows. */
+static void joined(void)
+{
+    struct rig r;
+    const struct sophia_sf_record *o;
+    uint8_t other[ROOM];
+    unsigned i, submits;
+
+    /* Fresh, then Outputs ahead of its bindings, then both again. */
+    fresh(&r, "say-bindings-2", "bindings-2", 0x902);
+    submits = r.p.submits;
+    assert(asks_for(&r, "12", 0));
+    serve(&r, SOPHIA_SF_OUTPUTS, "outputs-6", 0x601);
+    say(&r, "say-outputs-6");
+    hear(&r, SOPHIA_SF_OUTPUTS, 6, 0x601);
+    assert(asks_for(&r, "", SF_R22_READ_OUTPUTS));
+    assert(!fetch(&r, SOPHIA_SF_OUTPUTS, 6, 0x601) && asks_for(&r, "", SF_R22_READ_BINDINGS));
+    serve(&r, BINDINGS, "bindings-3", 0x903);
+    say(&r, "say-bindings-3");
+    hear(&r, BINDINGS, 6, 0x903);
+    assert(asks_for(&r, "", SF_R22_READ_BINDINGS));
+    assert(!fetch(&r, BINDINGS, 6, 0x903) && asks_for(&r, "123", 0) && r.p.submits == submits);
+    rig_close(&r);
+
+    /* A newer file under the same facts. It counts before the caller takes the event. */
+    fresh(&r, "say-bindings-1", "bindings-1", 0x901);
+    submits = r.p.submits;
+    assert(asks_for(&r, "1", 0));
+    serve(&r, BINDINGS, "bindings-2", 0x902);
+    say(&r, "say-bindings-2");
+    rig_run(&r, 8);
+    assert(asks_for(&r, "", SF_R22_READ_BINDINGS));
+    hear(&r, BINDINGS, 5, 0x902);
+    assert(asks_for(&r, "", SF_R22_READ_BINDINGS));
+    assert(!fetch(&r, BINDINGS, 5, 0x902) && asks_for(&r, "12", 0) && r.p.submits == submits);
+    rig_close(&r);
+
+    /* The same facts, but output 2 has another generation than in Outputs. */
+    fresh(&r, "say-bindings-1", "bindings-1", 0x901);
+    submits = r.p.submits;
+    memcpy(other, row("bindings-2")->bytes, row("bindings-2")->size);
+    peer_put(other + 128, 2, 8);
+    serve(&r, BINDINGS, "bindings-2", 0x902);
+    r.p.object_data[BINDINGS] = other;
+    say(&r, "say-bindings-2");
+    hear(&r, BINDINGS, 5, 0x902);
+    assert(fetch(&r, BINDINGS, 5, 0x902) == SOPHIA_9P_INVALID);
+    assert(sophia_ss_state(&r.s) == SOPHIA_SS_FAILED && asks_for(&r, "", 0));
+    assert(!sf_r22_session_client(&r.s) && !sf_r22_session_bindings(&r.s));
+    assert(sophia_ss_ack_limit(&r.s) == 4 && r.p.acked < 5 && r.p.submits == submits);
+    rig_close(&r);
+
+    /* A file that was opened before the newer one is valid, and it is not the last. */
+    open_first(&r);
+    submits = r.p.submits;
+    r.p.object_read_max = 7;
+    assert(!sophia_ss_object(&r.s, BINDINGS, 5, 0x901));
+    for (i = 0; i < 20 && r.s.files.object_used < 40; i++)
+        rig_step(&r);
+    assert(r.p.pins == 1 && r.s.files.object_used >= 40 && r.s.files.object_used < 100);
+    serve(&r, BINDINGS, "bindings-2", 0x902);
+    say(&r, "say-bindings-2");
+    hear(&r, BINDINGS, 5, 0x902);
+    assert(!result(&r, &o) && revision(&r) == 1);
+    assert(sophia_ss_state(&r.s) == SOPHIA_SS_READY && asks_for(&r, "", SF_R22_READ_BINDINGS));
+    assert(!fetch(&r, BINDINGS, 5, 0x902) && asks_for(&r, "12", 0) && r.p.submits == submits);
+    rig_close(&r);
+
+    /* The caller's own read of Outputs, with the same facts and another width. */
+    fresh(&r, "say-bindings-2", "bindings-2", 0x902);
+    submits = r.p.submits;
+    memcpy(other, row("outputs-5")->bytes, row("outputs-5")->size);
+    peer_put(other + 88, 1919, 4);
+    serve(&r, SOPHIA_SF_OUTPUTS, "outputs-5", 0x502);
+    r.p.object_data[SOPHIA_SF_OUTPUTS] = other;
+    assert(fetch(&r, SOPHIA_SF_OUTPUTS, 0, 0) == SOPHIA_9P_INVALID);
+    assert(sophia_ss_state(&r.s) == SOPHIA_SS_FAILED && asks_for(&r, "", 0));
+    assert(r.p.submits == submits);
+    rig_close(&r);
+}
+
+/* What the joining itself has to get right. */
+static void joining(void)
+{
+    struct rig r;
+    unsigned i;
+    open_first(&r);
+    /* The host moved on before the open. The next open is a new one. */
+    serve(&r, BINDINGS, "bindings-2", 0x902);
+    assert(fetch(&r, BINDINGS, 5, 0x901) == SOPHIA_9P_AGAIN);
+    assert(asks_for(&r, "", SF_R22_READ_BINDINGS));
+    say(&r, "say-bindings-2");
+    hear(&r, BINDINGS, 5, 0x902);
+    assert(!fetch(&r, BINDINGS, 5, 0x902) && asks_for(&r, "12", 0));
+    /* An announcement crosses the open of an older file. That file is still valid. */
+    serve(&r, SOPHIA_SF_OUTPUTS, "outputs-5", 0x501);
+    assert(!sophia_ss_object(&r.s, SOPHIA_SF_OUTPUTS, 5, 0x501) && !r.s.files.object_used);
+    say(&r, "say-outputs-6");
+    assert(!result(&r, &(const struct sophia_sf_record *){NULL}));
+    hear(&r, SOPHIA_SF_OUTPUTS, 6, 0x601);
+    assert(asks_for(&r, "", SF_R22_READ_OUTPUTS));
+    /* A later open may not show an older file than the one that was announced. */
+    assert(fetch(&r, SOPHIA_SF_OUTPUTS, 0, 0) == SOPHIA_9P_INVALID);
+    assert(sophia_ss_state(&r.s) == SOPHIA_SS_FAILED);
+    rig_close(&r);
+    /* The same when an open failed before that announcement. */
+    open_first(&r);
+    serve(&r, SOPHIA_SF_OUTPUTS, "outputs-6", 0x601);
+    assert(fetch(&r, SOPHIA_SF_OUTPUTS, 5, 0x501) == SOPHIA_9P_AGAIN);
+    say(&r, "say-outputs-6");
+    hear(&r, SOPHIA_SF_OUTPUTS, 6, 0x601);
+    serve(&r, SOPHIA_SF_OUTPUTS, "outputs-5", 0x501);
+    assert(fetch(&r, SOPHIA_SF_OUTPUTS, 0, 0) == SOPHIA_9P_INVALID);
+    assert(sophia_ss_state(&r.s) == SOPHIA_SS_FAILED);
+    rig_close(&r);
+    /* An Outputs file with a broken layout ends it too. */
+    open_first(&r);
+    r.p.object_bytes[SOPHIA_SF_OUTPUTS] -= 8;
+    r.p.object_trailing = 0;
+    assert(fetch(&r, SOPHIA_SF_OUTPUTS, 0, 0) == SOPHIA_9P_INVALID);
+    rig_close(&r);
+    /* An announcement that waited since before Limits counts as well. */
+    {
+        struct sophia_ss_config c = asks();
+        admit(&r);
+        r.p.bindings_shown = 1;
+        assert(!attach(&r, &c));
+        for (i = 0; i < 400 && !r.s.files.negotiated; i++)
+            rig_step(&r);
+        assert(!r.s.files.have_limits);
+        say(&r, "say-outputs-6");
+        for (i = 0; i < 400 && !r.s.files.have_limits; i++)
+            rig_step(&r);
+        assert(r.s.files.event_ready && r.s.files.r22.client.feeds[0].announced == 6);
+        rig_settle(&r);
+        serve(&r, SOPHIA_SF_OUTPUTS, "outputs-5", 0x501);
+        assert(fetch(&r, SOPHIA_SF_OUTPUTS, 0, 0) == SOPHIA_9P_INVALID);
+        assert(sophia_ss_state(&r.s) == SOPHIA_SS_FAILED);
+        rig_close(&r);
+    }
+    /* No channel is known, so the first SP2D record is foreign, whatever it names. */
+    fresh(&r, "say-bindings-2", "bindings-2", 0x902);
+    {
+        uint8_t b[40] = "SP2D";
+        struct sf_r22_client c = *sf_r22_session_client(&r.s);
+        assert(!c.channel);
+        peer_put(b + 4, 40, 4);
+        peer_put(b + 8, PEER_EPOCH, 8);
+        peer_put(b + 16, 3, 8);
+        peer_put(b + 24, 43, 8);
+        assert(sf_r22_client_discovery(&c, b, sizeof b) == -1);
+    }
     rig_close(&r);
 }
 
@@ -470,8 +659,10 @@ int main(void)
     superseded();
     ahead_of_outputs();
     refusals();
+    joined();
+    joining();
     reads_only();
     older_sessions();
-    puts("revision 22 session: offer, welcome, same facts, pin, reopen, refusals, older sessions passed");
+    puts("revision 22 session: offer, welcome, same facts, pin, reopen, refusals, joined feeds, older sessions passed");
     return 0;
 }

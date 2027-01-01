@@ -788,6 +788,18 @@ the caller's `Outputs` are delivered; the caller waits until the two agree.
 scripted: no Sophia host offers revision 22 yet. This build cannot be installed
 and cannot be joined with `TARGET_POINTER=1`.
 
+The session tells `src/r22/client.c` of both feeds: each `ObjectPublished` once it is
+decoded, each open when it is requested, and each whole `Outputs` and
+`output-bindings` file before the caller gets it. A new bar may be asked for only
+while both files are read, agree and are the last announced. A contradiction ends the
+session and the file is not delivered, also when no event announced it. A file that
+was opened before a newer one was published is still valid. The tests send these
+bytes over a 9P socket pair, and the Rust SDK runs the same sequences.
+
+No feed names the pixel channel, so the client has none and judges no `SP2D` record.
+Who gives the channel is not decided. An `ObjectPublished` behind one that the caller
+has not taken is not decoded yet, so take every event before asking.
+
 The session only reads. It refuses every submission and ends on an event of a
 later slice. Input has no code yet, pixels only the codecs of their frame records,
 and discovery only a decoder.

@@ -16,4 +16,10 @@ const struct sf_r22_limits *sf_r22_session_limits(const struct sophia_ss *);
 /* The last file read, or NULL. It may name other facts than the Outputs the
  * caller holds; until they agree, the caller asks for no new bar. */
 const struct sf_r22_bindings *sf_r22_session_bindings(const struct sophia_ss *);
+/* Both feeds joined, for sf_r22_client_to_read and sf_r22_client_may_ask, which take NULL
+ * too. NULL before the session is ready and after its end. An announcement counts once it
+ * is decoded, so take every waiting event before asking. Either file ends the session if
+ * it contradicts what is known, also one that no event announced. The pixel channel is not
+ * known here, so nothing may be offered and no SP2D record can be judged. */
+const struct sf_r22_client *sf_r22_session_client(const struct sophia_ss *);
 #endif
