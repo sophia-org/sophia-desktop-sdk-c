@@ -142,7 +142,8 @@ int sophia_ob_popout_busy(const struct sophia_ob *);
 /* Pixels. Each source is lent, painted and offered on its own. */
 
 /* The source to paint the whole picture of this allocation in: rows of width * 4 bytes, each
- * pixel B, G, R, 255. NULL: not now. A popout uses the source of its bar. */
+ * pixel B, G, R, A with the colours premultiplied by A. An opaque pixel has A 255. NULL: not
+ * now. A popout uses the source of its bar. */
 uint8_t *sophia_ob_fill(struct sophia_ob *, uint64_t allocation_id);
 void sophia_ob_abort(struct sophia_ob *, uint64_t allocation_id);
 /* Lends what was painted. Leave the source alone until fill gives it again. ResourceStatus
