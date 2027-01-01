@@ -2,13 +2,13 @@
 
 ## Shell revision 22 draft, 2026-12-31
 
-Signed Sophia commit `21c23141cb9b2813ccadd4485c8d329b0c4a3664` supplies the
+Signed Sophia commit `30171ad0b37b6c76f16811d9dc42fcb16a0995fe` supplies the
 private draft for a bar on every output (t543). The copies in `spec/` match
 `docs/sophia-shell-r22.md`, `protocol/sophia-shell-r22.kdl` and the three
 `protocol/golden/sophia-shell-r22-*.tsv` tables byte for byte.
 `spec/SHA256SUMS` covers all five files. It follows
-`b6f6e76470c0154ce241657702956083f928be36` and clarifies the size and row
-limits of `OutputBindings`.
+`21c23141cb9b2813ccadd4485c8d329b0c4a3664`. Limits now requires one panel per
+output and the same connection in its envelope and its body.
 
 Sophia has not published this commit. Do not publish this import before it
 does. The import adds no code, and earlier contract copies are unchanged.
