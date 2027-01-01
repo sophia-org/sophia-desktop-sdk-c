@@ -2,7 +2,7 @@
 #define SOPHIA_R22_CLIENT_H
 /* Draft shell revision 22: what a bar client knows from Outputs, OutputBindings, its
  * grants and SP2D together, and what it may ask for. It takes the bytes that were read.
- * It does no I/O, and no session calls it yet. Private like selection.h.
+ * It does no I/O. Only the trial session of session.h calls it. Private like selection.h.
  *
  * A proven contradiction ends it for good. The caller then sends nothing more and closes
  * the connection. It does not paint or offer again a source whose loan had not ended. */

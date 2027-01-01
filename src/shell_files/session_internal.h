@@ -33,6 +33,9 @@ int sf_r22_bar_bindings(struct sophia_sf_client *, size_t bytes);
 int sf_r22_bar_heard(struct sophia_sf_client *, const struct sophia_sf_record *);
 void sf_r22_bar_opening(struct sophia_sf_client *, uint16_t kind);
 int sf_r22_bar_outputs(struct sophia_sf_client *, size_t bytes);
+/* pixel-pull-v1: the next request, and its reply. */
+int sf_r22_bar_drive(struct sophia_sf_client *);
+int sf_r22_bar_reply(struct sophia_sf_client *, const struct sophia_9p_reply *);
 static inline int sf_session_output_bar(const struct sophia_sf_client *c)
 {
     return c->negotiated && c->profile == SOPHIA_SF_BAR &&

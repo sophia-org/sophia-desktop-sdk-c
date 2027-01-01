@@ -796,13 +796,19 @@ session and the file is not delivered, also when no event announced it. A file t
 was opened before a newer one was published is still valid. The tests send these
 bytes over a 9P socket pair, and the Rust SDK runs the same sequences.
 
-No feed names the pixel channel, so the client has none and judges no `SP2D` record.
-Who gives the channel is not decided. An `ObjectPublished` behind one that the caller
-has not taken is not decoded yet, so take every event before asking.
+The first Linux host uses the content epoch of `Limits` as its pixel channel. The
+session takes it from there and never from `SP2D`. It opens `pixel-pull-v1` once and
+reads `SP2D` after each new bindings file. Connection, grant and channel are each
+compared. A wrong one, a malformed record or any error ends the session, and so does a
+gap in the journal sequence.
+
+`sf_r22_session_may_ask` and `sf_r22_session_may_change` say no while an event waits to
+be taken, while part of one is buffered, or while `SP2D` is to be read. Taking events,
+reading files and acknowledging go on. A publication that has not arrived cannot be
+seen, and Session judges such a request by its binding generation.
 
 The session only reads. It refuses every submission and ends on an event of a
-later slice. Input has no code yet, pixels only the codecs of their frame records,
-and discovery only a decoder.
+later slice. Input has no code yet, and pixels only the codecs of their frame records.
 
 `src/r22/allocation.c` holds the codecs of `AllocationRequest` and
 `AllocationResult` with `binding_generation`, 176 and 208 bytes with the
@@ -830,8 +836,8 @@ The draft settles three points of a request. No wire value changes:
 
 `src/r22/discovery.c` decodes `SP2D`, the record that a read of
 `pixel-pull-v1` returns at revision 22: 40 bytes and 64 for each bar, popout or
-overlay. `src/tests/shell_r22_discovery.tsv` is shared with the Rust SDK. No
-session reads the record yet. The decoder refuses:
+overlay. `src/tests/shell_r22_discovery.tsv` is shared with the Rust SDK. The
+decoder refuses:
 
 - a wrong size, count or reserved word, and a zero identity,
   generation, width or height

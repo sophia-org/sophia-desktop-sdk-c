@@ -139,6 +139,10 @@ struct sophia_sf_client {
         struct sf_r22_bindings bindings; /* the last file read */
         uint64_t qid;                    /* its qid, 0 before the first */
         struct sf_r22_client client;     /* told of both feeds from Limits on */
+        /* pixel-pull-v1, opened once. One SP2D read at a time. */
+        struct sophia_sf_operation pull_op;
+        uint32_t pull_fid;
+        uint8_t pull_stage, discovery_due;
     } r22;
 #endif
 };

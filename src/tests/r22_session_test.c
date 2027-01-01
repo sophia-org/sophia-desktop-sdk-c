@@ -54,10 +54,32 @@ static void serve(struct rig *r, unsigned kind, const char *name, uint64_t qid)
     r->p.object_bytes[kind] = row(name)->size;
     r->p.object_qids[kind] = qid;
 }
-static void say(struct rig *r, const char *name)
+/* The row as the next event of this journal, or only its first `part` bytes. */
+static void say_part(struct rig *r, const char *name, size_t part)
 {
-    const struct row *v = row(name);
-    peer_raw(&r->p, v->bytes, v->size);
+    uint8_t b[ROOM];
+    memcpy(b, row(name)->bytes, row(name)->size);
+    peer_put(b + 24, ++r->p.sequence, 8);
+    peer_raw(&r->p, b, part);
+}
+static void say(struct rig *r, const char *name) { say_part(r, name, row(name)->size); }
+/* SP2D with one bar, or with no row. */
+static uint8_t targets[104];
+static void serve_targets(struct rig *r, unsigned count)
+{
+    static const uint64_t bar[8] = {0x61, 1, 1, 1, 1920, 32, 1, 1 | UINT64_C(1) << 32};
+    unsigned i;
+    memset(targets, 0, sizeof targets);
+    memcpy(targets, "SP2D", 4);
+    peer_put(targets + 4, 40 + 64 * count, 4);
+    peer_put(targets + 8, PEER_EPOCH, 8);
+    peer_put(targets + 16, 3, 8);
+    peer_put(targets + 24, 3, 8);
+    peer_put(targets + 32, count, 4);
+    for (i = 0; i < 8; i++)
+        peer_put(targets + 40 + 8 * i, bar[i], 8);
+    r->p.targets = targets;
+    r->p.targets_bytes = 40 + 64 * count;
 }
 static int attach(struct rig *r, const struct sophia_ss_config *c)
 {
@@ -87,6 +109,7 @@ static void admit(struct rig *r)
     wire.fids[0] = 41;
     peer_bind(&r->p, 41, F_ROOT);
     serve(r, SOPHIA_SF_LIMITS, "limits", 0x101);
+    serve_targets(r, 0);
 }
 static void open_bar(struct rig *r)
 {
@@ -415,13 +438,14 @@ static const char *may_ask(const struct rig *r)
     static char text[8];
     unsigned i, n = 0;
     for (i = 1; i < 6; i++)
-        if (sf_r22_client_may_ask(sf_r22_session_client(&r->s), i))
+        if (sf_r22_session_may_ask(&r->s, i))
             text[n++] = (char)('0' + i);
     text[n] = 0;
     return text;
 }
-static int asks_for(const struct rig *r, const char *want, int files)
+static int asks_for(struct rig *r, const char *want, int files)
 {
+    rig_run(r, 4); /* a new bindings file is followed by a read of SP2D */
     return !strcmp(may_ask(r), want) &&
            sf_r22_client_to_read(sf_r22_session_client(&r->s)) == files;
 }
@@ -581,18 +605,142 @@ static void joining(void)
         assert(sophia_ss_state(&r.s) == SOPHIA_SS_FAILED);
         rig_close(&r);
     }
-    /* No channel is known, so the first SP2D record is foreign, whatever it names. */
-    fresh(&r, "say-bindings-2", "bindings-2", 0x902);
-    {
-        uint8_t b[40] = "SP2D";
-        struct sf_r22_client c = *sf_r22_session_client(&r.s);
-        assert(!c.channel);
-        peer_put(b + 4, 40, 4);
-        peer_put(b + 8, PEER_EPOCH, 8);
-        peer_put(b + 16, 3, 8);
-        peer_put(b + 24, 43, 8);
-        assert(sf_r22_client_discovery(&c, b, sizeof b) == -1);
+}
+
+/* SP2D over the wire. The Rust SDK runs the same sequences. */
+static void discovery(void)
+{
+    struct rig r;
+    unsigned i, acks;
+    size_t size;
+    uint8_t rest[ROOM];
+
+    /* (a) The first read follows the first bindings file, and holds the ask alone. */
+    open_bar(&r);
+    rig_run(&r, 8);
+    assert(r.p.pull_opens == 1 && !r.p.target_reads);
+    rig_close(&r);
+    fresh(&r, "say-bindings-1", "bindings-1", 0x901);
+    assert(asks_for(&r, "1", 0) && r.p.target_reads == 1 && r.p.pull_opens == 1);
+    assert(sf_r22_client_record(sf_r22_session_client(&r.s)) && r.p.targets_bytes == 40);
+    /* A read that is due holds it before it is sent. */
+    r.s.files.r22.discovery_due = 1;
+    assert(!sf_r22_session_may_ask(&r.s, 1) && asks_for(&r, "1", 0) && r.p.target_reads == 2);
+    r.p.target_reads = 1;
+    /* The same file again is no change. */
+    assert(!fetch(&r, BINDINGS, 5, 0x901) && asks_for(&r, "1", 0) && r.p.target_reads == 1);
+
+    /* (h) Two newer files during one read give one more read. */
+    r.p.hold_targets = 1;
+    serve(&r, BINDINGS, "bindings-2", 0x902);
+    say(&r, "say-bindings-2");
+    hear(&r, BINDINGS, 5, 0x902);
+    assert(!fetch(&r, BINDINGS, 5, 0x902) && asks_for(&r, "", 0) && r.p.target_reads == 2);
+    serve(&r, SOPHIA_SF_OUTPUTS, "outputs-6", 0x601);
+    say(&r, "say-outputs-6");
+    hear(&r, SOPHIA_SF_OUTPUTS, 6, 0x601);
+    assert(!fetch(&r, SOPHIA_SF_OUTPUTS, 6, 0x601));
+    serve(&r, BINDINGS, "bindings-3", 0x903);
+    say(&r, "say-bindings-3");
+    hear(&r, BINDINGS, 6, 0x903);
+    assert(!fetch(&r, BINDINGS, 6, 0x903) && asks_for(&r, "", 0) && r.p.target_reads == 2);
+    /* Reading and acknowledging went on. */
+    assert(sophia_ss_ack_limit(&r.s) == r.p.sequence && !sophia_ss_ack(&r.s));
+    rig_run(&r, 4);
+    assert(r.p.acked == r.p.sequence);
+    peer_answer_targets(&r.p);
+    assert(asks_for(&r, "", 0) && r.p.target_reads == 3);
+    peer_answer_targets(&r.p);
+    assert(asks_for(&r, "123", 0) && r.p.target_reads == 3);
+    rig_close(&r);
+
+    /* (b) (c) (d) Each identity alone, and zero. */
+    for (i = 0; i < 6; i++) {
+        open_first(&r);
+        peer_put(targets + 8 + 8 * (i % 3), i < 3 ? 99 : 0, 8);
+        (void)fetch(&r, BINDINGS, 5, 0x901);
+        rig_run(&r, 4);
+        assert(r.p.target_reads == 1 && sophia_ss_state(&r.s) == SOPHIA_SS_FAILED);
+        rig_close(&r);
     }
+
+    /* (e) An untaken event of any kind holds the ask, and nothing else. */
+    fresh(&r, "say-bindings-1", "bindings-1", 0x901);
+    assert(asks_for(&r, "1", 0));
+    peer_published(&r.p, SOPHIA_SF_INDICATORS, 1, 0x401);
+    acks = r.p.acks;
+    assert(asks_for(&r, "", 0) && !sophia_ss_ack(&r.s));
+    assert(!fetch(&r, BINDINGS, 5, 0x901) && asks_for(&r, "", 0));
+    assert(r.p.acks == acks + 1);
+    hear(&r, SOPHIA_SF_INDICATORS, 1, 0x401);
+    assert(asks_for(&r, "1", 0));
+
+    /* (f) (g) So does a part of an event, whatever it will be. */
+    size = row("say-bindings-2")->size;
+    for (i = 0; i < 2; i++) {
+        const size_t part = i ? size - 1 : 1;
+        say_part(&r, "say-bindings-1", part);
+        memcpy(rest, row("say-bindings-1")->bytes, size);
+        peer_put(rest + 24, r.p.sequence, 8);
+        assert(asks_for(&r, "", 0) && !r.s.files.event_ready && r.s.files.event_used == part);
+        assert(!fetch(&r, SOPHIA_SF_OUTPUTS, 5, 0x501));
+        peer_raw(&r.p, rest + part, size - part);
+        assert(asks_for(&r, "", 0));
+        hear(&r, BINDINGS, 5, 0x901);
+        assert(asks_for(&r, "1", 0));
+    }
+
+    /* (i) A gap, and a number that was used. */
+    for (i = 0; i < 2; i++) {
+        if (i)
+            fresh(&r, "say-bindings-1", "bindings-1", 0x901);
+        r.p.sequence += i ? UINT64_MAX : 1;
+        peer_published(&r.p, SOPHIA_SF_INDICATORS, 1, 0x401);
+        rig_run(&r, 8);
+        assert(sophia_ss_state(&r.s) == SOPHIA_SS_FAILED && asks_for(&r, "", 0));
+        rig_close(&r);
+    }
+
+    /* (j) Errors of the open and the read, sizes, and a small iounit. */
+    for (i = 0; i < 6; i++) {
+        struct sophia_ss_config c = asks();
+        admit(&r);
+        if (i == 0)
+            r.p.pull_open_error = 13;
+        if (i == 1)
+            r.p.pull_read_error = 11;
+        if (i == 2)
+            r.p.targets_bytes--;
+        if (i == 3)
+            r.p.targets_bytes++;
+        if (i == 4)
+            r.p.targets_bytes = 0;
+        if (i == 5)
+            r.p.pull_iounit = 359;
+        r.p.bindings_shown = 1;
+        serve(&r, SOPHIA_SF_OUTPUTS, "outputs-5", 0x501);
+        serve(&r, BINDINGS, "bindings-1", 0x901);
+        assert(!attach(&r, &c));
+        rig_settle(&r);
+        if (i && i < 5) {
+            assert(sophia_ss_state(&r.s) == SOPHIA_SS_READY && !r.p.target_reads);
+            (void)fetch(&r, BINDINGS, 0, 0);
+        }
+        rig_run(&r, 8);
+        assert(sophia_ss_state(&r.s) == SOPHIA_SS_FAILED && !sf_r22_session_client(&r.s));
+        assert(r.p.target_reads == (i && i < 5));
+        rig_close(&r);
+    }
+
+    /* (k) A bar row without a grant: its ask is held, the other one is not. */
+    open_first(&r);
+    serve_targets(&r, 1);
+    serve(&r, BINDINGS, "bindings-2", 0x902);
+    say(&r, "say-bindings-2");
+    hear(&r, BINDINGS, 5, 0x902);
+    assert(!fetch(&r, BINDINGS, 5, 0x902) && asks_for(&r, "2", 0));
+    assert(sophia_ss_state(&r.s) == SOPHIA_SS_READY && !sf_r22_session_may_change(&r.s, 0x61));
+    assert(!sf_r22_client_record(sf_r22_session_client(&r.s))->usable);
     rig_close(&r);
 }
 
@@ -661,8 +809,9 @@ int main(void)
     refusals();
     joined();
     joining();
+    discovery();
     reads_only();
     older_sessions();
-    puts("revision 22 session: offer, welcome, same facts, pin, reopen, refusals, joined feeds, older sessions passed");
+    puts("revision 22 session: offer, welcome, same facts, pin, reopen, refusals, joined feeds, discovery, older sessions passed");
     return 0;
 }

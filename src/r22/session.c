@@ -28,8 +28,10 @@ int sf_r22_bar_limits(struct sophia_sf_client *c, size_t bytes)
     if (c->have_limits)
         return 0;
     c->r22.limits = v;
-    /* Nothing here names the pixel channel. */
-    if (sf_r22_client_init(&c->r22.client, c->epoch, v.base.base.grant_content_epoch, 0, &v, 0))
+    /* The first Linux host uses the content epoch as its pixel channel. It is known
+     * before any SP2D, and no SP2D can change it. */
+    if (sf_r22_client_init(&c->r22.client, c->epoch, v.base.base.grant_content_epoch,
+                           v.base.base.grant_content_epoch, &v, 0))
         return -1;
     /* An event can wait here since before Limits. One that was taken before is not
      * missed: no file was opened yet, and each later open shows at least its facts. */
@@ -104,11 +106,50 @@ int sf_r22_bar_bindings(struct sophia_sf_client *c, size_t bytes)
     if (sf_r22_client_read(&c->r22.client, SF_R22_READ_BINDINGS, c->object_storage, bytes,
                            c->object_qid))
         return -1;
+    if (c->object_qid != c->r22.qid)
+        c->r22.discovery_due = 1;
     c->r22.bindings = v;
     c->r22.qid = c->object_qid;
     memset(&c->object, 0, sizeof(c->object));
     c->object.header.kind = SF_R22_OUTPUT_BINDINGS;
     c->object.header.epoch = v.connection_epoch;
+    return 0;
+}
+
+enum { PULL_WALK, PULL_OPEN, PULL_READ };
+
+int sf_r22_bar_drive(struct sophia_sf_client *c)
+{
+    static const char *const name = "pixel-pull-v1";
+    struct sophia_9p_handle *op = &c->r22.pull_op.handle;
+    int r;
+    if (!c->have_limits || c->r22.pull_op.active)
+        return 0;
+    if (c->r22.pull_stage == PULL_WALK)
+        r = sophia_9p_walk(c->wire, c->root, &name, 1, op, &c->r22.pull_fid);
+    else if (c->r22.pull_stage == PULL_OPEN)
+        r = sophia_9p_lopen(c->wire, c->r22.pull_fid, 2, op);
+    else if (!c->r22.discovery_due)
+        return 0;
+    else if (!(r = sophia_9p_read(c->wire, c->r22.pull_fid, 0, SF_R22_DISCOVERY_BYTES, op)))
+        c->r22.discovery_due = 0; /* what falls due from here on is read again */
+    return sf_started(&c->r22.pull_op, r);
+}
+
+int sf_r22_bar_reply(struct sophia_sf_client *c, const struct sophia_9p_reply *r)
+{
+    if (r->type == 7)
+        c->remote_error = r->error;
+    if (c->r22.pull_stage == PULL_READ)
+        return r->type == 117 && r->data && !sf_r22_client_discovery(&c->r22.client, r->data, r->count)
+                   ? 0
+                   : SOPHIA_9P_INVALID;
+    /* The record must arrive in one read. */
+    if (c->r22.pull_stage == PULL_WALK
+            ? r->type != 111 || r->count != 1
+            : r->type != 13 || (r->iounit && r->iounit < SF_R22_DISCOVERY_BYTES))
+        return SOPHIA_9P_INVALID;
+    c->r22.pull_stage++;
     return 0;
 }
 
@@ -131,4 +172,24 @@ const struct sf_r22_bindings *sf_r22_session_bindings(const struct sophia_ss *s)
 const struct sf_r22_client *sf_r22_session_client(const struct sophia_ss *s)
 {
     return ready(s) ? &s->files.r22.client : NULL;
+}
+
+/* Has everything that was received been judged? The buffer holds an event until it is
+ * taken. That event, or a part of the next one, can be a newer publication. An SP2D
+ * record can show a bar that was asked for. */
+static int settled(const struct sophia_ss *s)
+{
+    const struct sophia_sf_client *c = &s->files;
+    return ready(s) && !c->event_used && !c->r22.discovery_due &&
+           !(c->r22.pull_stage == PULL_READ && c->r22.pull_op.active);
+}
+
+int sf_r22_session_may_ask(const struct sophia_ss *s, uint64_t binding_generation)
+{
+    return settled(s) && sf_r22_client_may_ask(&s->files.r22.client, binding_generation);
+}
+
+int sf_r22_session_may_change(const struct sophia_ss *s, uint64_t allocation_id)
+{
+    return settled(s) && sf_r22_client_may_change(&s->files.r22.client, allocation_id);
 }

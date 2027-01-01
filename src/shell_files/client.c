@@ -296,6 +296,10 @@ int sf_session_drive(struct sophia_sf_client *c)
         return r;
     if (c->panel && (r = sf_panel_drive(c->panel)) != 0)
         return r;
+#ifdef SOPHIA_OUTPUT_BAR
+    if (sf_session_output_bar(c) && (r = sf_r22_bar_drive(c)) != 0)
+        return r;
+#endif
     return sf_session_control_drive(c);
 }
 /* ESTALE on the events, submit or ack stream is kept distinct from a
@@ -522,6 +526,12 @@ static int receive(struct sophia_sf_client *c, const struct sophia_9p_reply *r)
         c->ctl_op.active = 0;
         return sf_session_control_reply(c, r);
     }
+#ifdef SOPHIA_OUTPUT_BAR
+    if (sf_same(&c->r22.pull_op, r->handle)) {
+        c->r22.pull_op.active = 0;
+        return sf_r22_bar_reply(c, r);
+    }
+#endif
     return sf_panel_reply(c->panel, r);
 }
 int sophia_sf_client_service(struct sophia_sf_client *c, size_t budget)
