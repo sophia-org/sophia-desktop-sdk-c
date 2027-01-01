@@ -891,8 +891,9 @@ in `src/tests/`.
 - A change counts once. Only a release or an invalidation that names the held
   generation makes room. One that names another generation ends the client.
 - `a-sixth-live-allocation` in `shell_r22_identity_more.tsv` is older than this bound.
-  It held two popouts and ended only at the sixth allocation. The bytes are kept, the
-  test skips the case, and `shell_r22_held.tsv` ends at the second popout.
+  It held two popouts and ended only at the sixth allocation. The bytes are kept. The
+  test checks its answers up to the third grant, and that the fourth, the second
+  popout, now ends the client for good.
 - It sets no time limit, sends nothing and closes nothing. After the end the caller
   closes the connection, and does not reuse a source whose loan had not ended.
 

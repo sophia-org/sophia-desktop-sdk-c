@@ -470,11 +470,14 @@ static unsigned table(const char *path)
             assert(*s);
             *s++ = 0;
         }
-        /* Accepted before at most four may be held without an overlay. It had two popouts
-         * and ended only at the sixth. shell_r22_held.tsv says it ends at the second popout. */
-        if (!strcmp(f[0], "a-sixth-live-allocation")) {
+        /* Accepted before at most four may be held without an overlay. Its answers stand up
+         * to the third grant. The fourth, a second popout, now ends the client for good. */
+        if (n == 10 && !strcmp(f[0], "a-sixth-live-allocation") &&
+            (replaced || !strncmp(f[1], "grant 24.1 ", 11))) {
+            assert(replaced || !strcmp(f[5], "go"));
             replaced++;
-            continue;
+            f[5] = "end";
+            f[6] = f[7] = f[8] = "-";
         }
         if (n == 10)
             step(f);
@@ -667,6 +670,6 @@ int main(void)
     alone();
     printf("revision 22 client: %u joined rows, %u, %u and %u steps, %u wrong\n", rows,
            steps, identity, held, wrong);
-    return rows != 123 || steps != 1044 || identity != 504 || replaced != 14 || held != 428 ||
+    return rows != 123 || steps != 1044 || identity != 518 || replaced != 5 || held != 428 ||
            wrong;
 }
