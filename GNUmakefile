@@ -59,10 +59,11 @@ FILE_TESTS += shell_focused_labels_test
 FILE_TESTS += shell_request_stream_test shell_panel_session_test
 FILE_TESTS += shell_r20_test shell_r20_pointer_test shell_r20_commit_test
 # Draft codecs. Each test includes its source, so no ordinary library contains it.
-FILE_TESTS += shell_r22_bindings_test shell_r22_selection_test shell_r22_allocation_test
+FILE_TESTS += shell_r22_bindings_test shell_r22_selection_test shell_r22_allocation_test shell_r22_discovery_test
 $(BUILD)/shell_r22_bindings_test: src/r22/bindings.c src/r22/bindings.h
 $(BUILD)/shell_r22_selection_test: src/r22/selection.c src/r22/selection.h
 $(BUILD)/shell_r22_allocation_test: src/r22/allocation.c src/r22/allocation.h src/r22/bindings.h
+$(BUILD)/shell_r22_discovery_test: src/r22/discovery.c src/r22/discovery.h
 FILE_TESTS += panel_client_test shell_launcher_session_test
 $(BUILD)/panel_client_test: examples/panel/main.c
 FILE_TESTS += shell_workspace_wheel_test

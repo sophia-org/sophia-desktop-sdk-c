@@ -789,7 +789,7 @@ scripted: no Sophia host offers revision 22 yet. This build cannot be installed
 and cannot be joined with `TARGET_POINTER=1`.
 
 The session only reads. It refuses every submission and ends on an event of a
-later slice. Discovery, pixels and input have no code yet.
+later slice. Pixels and input have no code yet, and discovery only a decoder.
 
 `src/r22/allocation.c` holds the codecs of `AllocationRequest` and
 `AllocationResult` with `binding_generation`, 176 and 208 bytes with the
@@ -803,18 +803,35 @@ own faults:
   them, with the grant first. The test holds this SDK's reading of the draft's
   six lines.
 
-The draft leaves these points open. This SDK adds nothing to the wire for them:
+Sophia has settled three points that the copy of the draft in `spec/` does not
+have yet. No wire value changes:
 
-- Lines 3 and 4 name an output without saying whether its generation counts. We
-  compare the id alone, because line 5 names the generation separately. Today's
-  Session compares both, and answers OutputLost where line 5 says Stale.
-- It does not place the rule that request ids rise among the six lines, or say
-  whether a request refused by lines 1 to 5 uses up its id.
-- No contract says how the generation of an allocation changes with operation 2.
-  Session adds one. Matching a result to its request waits for the slice that
-  submits requests.
+- Lines 3 and 4 look up the output by id alone. Line 5 compares its generation.
+- Session checks that the request id rises after the grant and before line 1. A
+  rising id is used up, whatever is decided then.
+- Operation 2 keeps the allocation id and raises its generation by one. If that
+  cannot rise, the change is refused with Budget. Matching a result to its
+  request waits for the slice that submits requests.
+
 - Reasons 7, 8 and 12 are the only ones named for status 4. The codec accepts
   any reason up to 12 there, as it does at earlier revisions.
+
+`src/r22/discovery.c` decodes `SP2D`, the record that a read of
+`pixel-pull-v1` returns at revision 22: 40 bytes and 64 for each bar, popout or
+overlay. `src/tests/shell_r22_discovery.tsv` is shared with the Rust SDK. No
+session reads the record yet. The decoder refuses:
+
+- a wrong size, count or reserved word, and a zero identity,
+  generation, width or height
+- a source outside 1 to 3, role 3, and role 4 or a fifth row without
+  `CONTENT_OVERLAY`
+- an allocation id twice, two bars with one output, source or binding, a second
+  popout or overlay, and either of these without the row of its parent bar
+
+The client still has to compare the connection, grant, channel and granted number
+of sources, and match each row to `OutputBindings` and to a grant that it holds.
+The draft does not say that the three numbers of the prefix are nonzero. Both
+SDKs refuse zero.
 
 ## Shell revision 21 and admin version 2 drafts
 
