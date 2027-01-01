@@ -68,10 +68,11 @@ int sf_r22_bar_bindings(struct sophia_sf_client *c, size_t bytes)
         (c->object_generation && v.facts_generation != c->object_generation))
         return -1;
     /* Revisions can be skipped, because a superseded file is never read. */
-    if (c->r22.qid && (v.facts_generation < last->facts_generation ||
-                       (c->object_qid == c->r22.qid
-                            ? v.bindings_revision != last->bindings_revision
-                            : v.bindings_revision <= last->bindings_revision)))
+    if (c->object_qid == c->r22.qid
+            ? v.facts_generation != last->facts_generation ||
+                  v.bindings_revision != last->bindings_revision
+            : c->r22.qid && (v.facts_generation < last->facts_generation ||
+                             v.bindings_revision <= last->bindings_revision))
         return -1;
     c->r22.bindings = v;
     c->r22.qid = c->object_qid;

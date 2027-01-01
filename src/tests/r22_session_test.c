@@ -37,7 +37,7 @@ static void load(void)
         assert(*s == '\n');
     }
     fclose(f);
-    assert(row_count == 26);
+    assert(row_count == 27);
 }
 static const struct row *row(const char *name)
 {
@@ -364,6 +364,17 @@ static void refusals(void)
     assert(!fetch(&r, BINDINGS, 5, 0x901));
     serve(&r, BINDINGS, "bindings-2", 0x901);
     ends(&r, 5, 0x901, "changed file");
+    /* The same qid announced again, where only the facts are newer. */
+    assert(!strcmp(row("reused-qid")->session, "bar-22-read"));
+    open_first(&r);
+    assert(!fetch(&r, BINDINGS, 5, 0x901));
+    memcpy(big, row("say-bindings-2")->bytes, row("say-bindings-2")->size);
+    peer_put(big + 32 + 8, 6, 8);
+    peer_put(big + 32 + 16, 0x901, 8);
+    peer_raw(&r.p, big, row("say-bindings-2")->size);
+    hear(&r, BINDINGS, 6, 0x901);
+    serve(&r, BINDINGS, "reused-qid", 0x901);
+    ends(&r, 6, 0x901, "reused qid");
     /* Older facts with a newer revision. */
     open_first(&r);
     serve(&r, BINDINGS, "bindings-3", 0x901);
@@ -429,7 +440,7 @@ static void older_sessions(void)
     unsigned i, seen = 0;
     for (i = 0; i < row_count; i++) {
         struct sophia_sf_record v;
-        if (!strcmp(rows[i].session, "bar-22"))
+        if (!strncmp(rows[i].session, "bar-22", 6))
             continue;
         seen++;
         assert(!strcmp(rows[i].result, "refuse"));
