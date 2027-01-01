@@ -1,4 +1,5 @@
-/* NAMED_OPENINGS of draft shell revision 21: the list and Action of kind 5. */
+/* NAMED_OPENINGS of draft shell revision 21: the list, Action of kind 5
+ * and ActionAck. */
 #include "openings.h"
 #include "../shell_files/internal.h"
 
@@ -186,4 +187,74 @@ int sf_r21_action_decode(const void *src, size_t bytes, const struct sf_r21_limi
     r.value.action.target_id = r.value.action.target_generation = 0;
     *out = r;
     return 0;
+}
+
+static int answers_form(const struct sophia_sf_action_ack *v)
+{
+    return !v->target_id && !v->target_generation && v->action_id;
+}
+
+/* The older codec wants a target with every action_id. */
+int sf_r21_action_ack_encode(void *dst, size_t capacity, const struct sf_r21_limits *limits,
+                             const struct sophia_sf_record *ack, size_t *written)
+{
+    struct sophia_sf_record r;
+    int opening, status;
+    if (!dst || !limits || !ack || !written)
+        return -4;
+    if (ack->header.kind != SOPHIA_SF_ACTION_ACK)
+        return -1;
+    r = *ack;
+    opening = answers_form(&r.value.action_ack);
+    if (opening) {
+        if (!limits->max_named_openings)
+            return -1;
+        r.value.action_ack.target_id = r.value.action_ack.target_generation = 1;
+    }
+    status = sophia_sf_encode(dst, capacity, &r, written);
+    if (!status && opening)
+        memset((uint8_t *)dst + TARGET_AT, 0, 16);
+    return status;
+}
+
+int sf_r21_action_ack_decode(const void *src, size_t bytes, const struct sf_r21_limits *limits,
+                             struct sophia_sf_record *out)
+{
+    const uint8_t *b = src;
+    uint8_t old[ACTION_BYTES];
+    struct sophia_sf_record r;
+    int opening;
+    if (!src || !limits || !out)
+        return -4;
+    if (bytes != sizeof(old) || sf_get(b + 6, 2) != SOPHIA_SF_ACTION_ACK)
+        return -1;
+    memcpy(old, b, sizeof(old));
+    opening = sf_zero(b + TARGET_AT, 16) && !sf_zero(b + TARGET_AT + 16, 8);
+    if (opening) {
+        if (!limits->max_named_openings)
+            return -1;
+        sf_put(old + TARGET_AT, 1, 8);
+        sf_put(old + TARGET_AT + 8, 1, 8);
+    }
+    if (sophia_sf_decode(old, sizeof(old), &r))
+        return -1;
+    if (opening)
+        r.value.action_ack.target_id = r.value.action_ack.target_generation = 0;
+    *out = r;
+    return 0;
+}
+
+int sf_r21_answers_opening(const struct sophia_sf_action_ack *a, const struct sophia_sf_action *p)
+{
+    return a && p && p->kind == SF_R21_ACTION_OPENING &&
+           a->grant_connection_epoch == p->grant_connection_epoch &&
+           a->grant_content_epoch == p->grant_content_epoch && a->output_id == p->output_id &&
+           a->output_generation == p->output_generation &&
+           a->candidate_generation == p->candidate_generation &&
+           a->presentation_epoch == p->presentation_epoch &&
+           a->interaction_generation == p->interaction_generation &&
+           a->allocation_id == p->allocation_id &&
+           a->allocation_generation == p->allocation_generation && a->target_id == p->target_id &&
+           a->target_generation == p->target_generation && a->action_id == p->action_id &&
+           a->event_id == p->event_id;
 }

@@ -1,8 +1,8 @@
 #ifndef SOPHIA_R21_OPENINGS_H
 #define SOPHIA_R21_OPENINGS_H
-/* NAMED_OPENINGS of draft shell revision 21: the client's list of names and the
- * Action of kind 5 that asks for one. Private like selection.h: no client sends
- * or receives either. */
+/* NAMED_OPENINGS of draft shell revision 21: the client's list of names, the
+ * Action of kind 5 that asks for one and its ActionAck. Private like
+ * selection.h: no client uses them. */
 #include "selection.h"
 
 #define SF_R21_NAMED_OPENINGS 284u
@@ -51,4 +51,16 @@ int sf_r21_action_encode(void *dst, size_t capacity, const struct sf_r21_limits 
                          const struct sophia_sf_record *action, size_t *written);
 int sf_r21_action_decode(const void *src, size_t bytes, const struct sf_r21_limits *limits,
                          struct sophia_sf_record *out);
+
+/* ActionAck. Only the answer to an opening has an action_id and no target, and
+ * it needs NAMED_OPENINGS. The older codec checks the other forms. */
+int sf_r21_action_ack_encode(void *dst, size_t capacity, const struct sf_r21_limits *limits,
+                             const struct sophia_sf_record *ack, size_t *written);
+/* The record alone. A host must also match an opening's ack, as below. */
+int sf_r21_action_ack_decode(const void *src, size_t bytes, const struct sf_r21_limits *limits,
+                             struct sophia_sf_record *out);
+/* 1 if `ack` answers `pending`, an opening that the host sent and has not
+ * settled. Otherwise 0: the ack has no effect and is not an error. */
+int sf_r21_answers_opening(const struct sophia_sf_action_ack *ack,
+                           const struct sophia_sf_action *pending);
 #endif
