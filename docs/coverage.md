@@ -867,6 +867,7 @@ one popout. `make OUTPUT_BAR=1 bars` builds `sophia-bars-c` and, with `TARGET_PO
 with its popout, comes back, goes while its source is lent, comes back and is rescaled.
 It also cancels the loan of a bar that stays bound. The bar keeps its last picture, offers
 the same one once more, and after a second cancellation waits for the next click on it.
+If Session cancels the frame instead, the bar keeps the picture for its next click.
 
 `src/r22/allocation.c` holds the codecs of `AllocationRequest` and
 `AllocationResult` with `binding_generation`, 176 and 208 bytes with the

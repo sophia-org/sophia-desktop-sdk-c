@@ -9,6 +9,8 @@ static struct {
     unsigned submits, writes, offers;
     uint64_t allocation, event, facts, binding[2];
     unsigned scale, tone[2], frames[2], opens[2];
+    int dark;                /* cancel the frames of output 2 */
+    unsigned cancelled;      /* how many */
     int hold, keep;          /* hold output 2 after SP1Q; keep a popout request unanswered */
     uint8_t held[128], late[512];
     struct {
@@ -197,6 +199,12 @@ static void took_record(struct rig *r, const uint8_t *q)
     case SOPHIA_SFT_COMMIT:
         at = peer_get(q + 88, 8) == now.binding[A] ? A : B;
         assert(peer_get(q + 88, 8) == now.binding[at] && now.open[at]);
+        if (now.dark && at == B) {
+            now.cancelled++;
+            rejected = 11;
+            outcome(r, q, 3);
+            return;
+        }
         now.frames[at]++;
         now.candidate[at] = peer_get(q + 64, 8);
         outcome(r, q, 1);
@@ -510,14 +518,48 @@ static void pressure(uint64_t mask)
     stop(&r);
 }
 
+/* Session cancels a frame that it has accepted, as a lock does, and returns its credit. */
+static void cancelled_frames(uint64_t mask)
+{
+    struct rig r;
+    unsigned frames, offers;
+    start(&r, mask);
+    frames = now.frames[B], offers = now.offers;
+    now.dark = 1;
+    click(&r, B, 1);
+    assert(now.cancelled == 1 && now.offers == offers + 1);
+    other_goes_on(&r);
+    assert(now.cancelled == 1 && now.offers == offers + 2);
+    /* Each click tries once, with the picture that Session has. */
+    click(&r, B, 1);
+    assert(now.cancelled == 2 && now.offers == offers + 2);
+    now.dark = 0;
+    go(&r);
+    assert(now.frames[B] == frames && now.offers == offers + 2);
+    click(&r, B, 1);
+    assert(now.frames[B] == frames + 3 && now.offers == offers + 4 && now.tone[B] == 4);
+    /* The output goes meanwhile. */
+    now.dark = 1;
+    click(&r, B, 1);
+    assert(now.cancelled == 3);
+    now.dark = 0;
+    goes(&r, 0);
+    publish(&r, 0, 0, 0);
+    go(&r);
+    comes(&r);
+    stop(&r);
+}
+
 int main(void)
 {
     load();
+    cancelled_frames(0);
+    cancelled_frames(SF_R20_POINTER);
     pressure(0);
     pressure(SF_R20_POINTER);
     sequence(0);
     sequence(SF_R20_POINTER);
     crossings();
-    puts("revision 22 change of outputs: both masks, cancelled loans and three crossings passed");
+    puts("revision 22 change of outputs: both masks, cancelled loans and frames, and three crossings passed");
     return 0;
 }

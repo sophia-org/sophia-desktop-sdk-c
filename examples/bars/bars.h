@@ -17,6 +17,7 @@ struct bars_bar {
     uint32_t reserve, tone, repaints;
     uint8_t painted, ready, with_popout; /* with_popout: the scene in flight shows it */
     uint8_t filled, lent; /* the role whose picture is painted, and then lent */
+    uint8_t owed; /* Session cancelled the frame with the newest picture: a click shows it */
     uint8_t cancelled;    /* loans of this bar that Session cancelled since the last picture */
 };
 struct bars {

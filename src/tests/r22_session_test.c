@@ -1367,6 +1367,7 @@ static void stream(struct rig *r, uint16_t kind, const uint8_t *q)
     tell(r, kind, b, sizeof b);
 }
 /* FrameOutcome of a commit, with a credit. */
+static unsigned rejected = 6; /* the reason of kind 3 */
 static void outcome(struct rig *r, const uint8_t *q, unsigned kind)
 {
     uint8_t b[148] = {0};
@@ -1374,7 +1375,7 @@ static void outcome(struct rig *r, const uint8_t *q, unsigned kind)
     memcpy(b + 32, q + 32, 8);
     memcpy(b + 40, c, 40);
     peer_put(b + 80, kind, 2);
-    peer_put(b + 82, kind == 3 ? 6 : 0, 2);
+    peer_put(b + 82, kind == 3 ? rejected : 0, 2);
     peer_put(b + 84, kind == 2 ? 5 : 0, 8);
     peer_put(b + 92, 1, 8);
     peer_put(b + 100, 1, 8);

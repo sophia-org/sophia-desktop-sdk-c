@@ -165,6 +165,7 @@ static int action(struct bars *b, const struct sophia_sf_action *a)
          (unsigned long long)a->target_id);
     if (a->target_id == 1) {
         b->bar[i - 1].repaints++;
+        b->bar[i - 1].owed = 0;
         if (b->bar[i - 1].cancelled >= TRIES)
             b->bar[i - 1].cancelled = TRIES - 1;
     } else if ((!b->popout.allocation && !b->popout.request) || b->popout.closing)
@@ -251,6 +252,13 @@ static int outcome(struct bars *b, const struct sophia_sft_outcome *o)
     if (!i || o->candidate.kind == PREPARED)
         return 0;
     if (o->candidate.kind != PRESENTED) {
+        const struct sf_r22_stream *s = sf_r22_pixels_stream(&b->px, v->binding);
+        /* Only the bar was to change. A lock does this, and nothing tells of its end, so
+         * another frame has to wait for a click. */
+        if (o->candidate.reason == CANCELLED && !v->with_popout && s && !s->shown[1].id) {
+            v->owed = 1;
+            return 0;
+        }
         if (!bound(b, v->binding))
             return 0;
         if (o->candidate.reason != CANCELLED || !v->with_popout)
@@ -437,8 +445,8 @@ static int show(struct bars *b, uint32_t source)
         return 0;
     if (mine && b->popout.closing && s && s->shown[1].id)
         scene.change = SF_R22_CHANGE_LEAVE;
-    else if (p && (!s || p->loan.resource_id != s->shown[0].id ||
-                   p->loan.resource_generation != s->shown[0].generation))
+    else if (p && !v->owed && (!s || p->loan.resource_id != s->shown[0].id ||
+                               p->loan.resource_generation != s->shown[0].generation))
         scene.change = SF_R22_CHANGE_BAR;
     else if (q && s && !s->shown[1].id)
         scene.change = SF_R22_CHANGE_POPOUT;
