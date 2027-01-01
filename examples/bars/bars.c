@@ -186,7 +186,7 @@ static int allocated(struct bars *b, const struct sophia_sf_allocation_result *a
             b->popout.ended = 1;
         else if (a->status == GRANTED)
             b->popout.allocation = a->allocation_id;
-        else if (bound(b, b->bar[b->popout.on - 1].binding))
+        else if (bound(b, b->popout.binding))
             return fail("Session refused a popout");
         return 0;
     }
@@ -203,12 +203,14 @@ static int allocated(struct bars *b, const struct sophia_sf_allocation_result *a
     return fail("an answer to no request");
 }
 
-/* A loan that ended without a picture. A popout that is dismissed meanwhile is normal. */
+/* A loan that ended without a picture. That is normal for a popout that is dismissed
+ * meanwhile, and when the allocation has ended and its event is still to come. */
 static int not_lent(struct bars *b, uint32_t source, uint32_t role, int normal)
 {
     b->bar[source - 1].lent = 0;
-    if (role == POPOUT && normal) {
-        b->popout.closing = 1;
+    if (normal) {
+        if (role == POPOUT)
+            b->popout.closing = 1;
         return 0;
     }
     return bound(b, b->bar[source - 1].binding) ? fail("Session did not take a picture") : 0;
@@ -223,7 +225,8 @@ static int status(struct bars *b, const struct sophia_sf_resource_status *v)
             l->resource_generation != v->resource_generation)
             continue;
         if (v->status != ACCEPTED)
-            return not_lent(b, i + 1, l->row.role, v->reason == CANCELLED);
+            return not_lent(b, i + 1, l->row.role,
+                            l->row.role == POPOUT && v->reason == CANCELLED);
         b->bar[i].lent = 0;
         return 0;
     }
@@ -372,7 +375,7 @@ static int ask_popout(struct bars *b)
     want.anchor_height = (uint32_t)t->height;
     r = request(b, &want, 0, &b->popout.request);
     if (r > 0) {
-        b->popout.on = b->wish;
+        b->popout.binding = v->binding;
         b->wish = 0;
     }
     return r;
@@ -383,7 +386,7 @@ static int close_popout(struct bars *b)
 {
     const struct sophia_sf_allocation_request want = {
         .transaction = 1, .operation = RELEASE, .prior_id = b->popout.allocation};
-    const struct sf_r22_stream *s = sf_r22_pixels_stream(&b->px, b->bar[b->popout.on - 1].binding);
+    const struct sf_r22_stream *s = sf_r22_pixels_stream(&b->px, b->popout.binding);
     uint64_t ticket;
     uint32_t i;
     if ((s && (s->shown[1].id || s->next[1].id)) || b->popout.request)
@@ -408,7 +411,7 @@ static int show(struct bars *b, uint32_t source)
     const struct sf_r22_stream *s = sf_r22_pixels_stream(&b->px, v->binding);
     const struct sf_r22_target *t = held(b, v->binding, BAR);
     const struct sf_r22_picture *p = t ? sf_r22_pixels_picture(&b->px, t->allocation_id) : NULL;
-    const int mine = b->popout.on == source && b->popout.allocation;
+    const int mine = b->popout.binding == v->binding && b->popout.allocation;
     const struct sf_r22_picture *q =
         mine && !b->popout.closing ? sf_r22_pixels_picture(&b->px, b->popout.allocation) : NULL;
     struct sf_r22_scene scene = {.binding_generation = v->binding,
@@ -418,7 +421,8 @@ static int show(struct bars *b, uint32_t source)
     uint32_t i;
     int r;
     /* A popout that is asked for names what the bar shows now. */
-    if (!t || (s && s->next[0].id) || (b->popout.request && !b->popout.allocation && b->popout.on == source))
+    if (!t || (s && s->next[0].id) ||
+        (b->popout.request && !b->popout.allocation && b->popout.binding == v->binding))
         return 0;
     if (mine && b->popout.closing && s && s->shown[1].id)
         scene.change = SF_R22_CHANGE_LEAVE;
@@ -454,7 +458,7 @@ static int draw(struct bars *b, uint32_t source)
     const struct sf_r22_target *t = held(b, v->binding, BAR);
     const struct sf_r22_stream *s = sf_r22_pixels_stream(&b->px, v->binding);
     const struct sf_r22_picture *p = t ? sf_r22_pixels_picture(&b->px, t->allocation_id) : NULL;
-    const int popout = b->popout.on == source && b->popout.allocation && !b->popout.closing &&
+    const int popout = b->popout.binding == v->binding && b->popout.allocation && !b->popout.closing &&
                        !b->popout.painted;
     /* One repaint at a time, so that each of them is seen. */
     const int bar = !v->painted ||
@@ -463,6 +467,11 @@ static int draw(struct bars *b, uint32_t source)
     uint32_t role = v->filled;
     uint8_t *pixels;
     int r;
+    if (role && !held(b, v->binding, role)) { /* it ended before its picture could go */
+        sf_r22_pixels_abort(&b->px, b->px.filling[source - 1].allocation_id);
+        v->filled = 0;
+        return 1;
+    }
     if (!t || v->lent || (!role && !popout && !bar))
         return 0;
     if (!role) {
@@ -484,12 +493,17 @@ static int draw(struct bars *b, uint32_t source)
         v->filled = (uint8_t)role;
     }
     t = held(b, v->binding, role);
-    r = t ? sf_r22_pixels_offer(&b->px, t->allocation_id) : SOPHIA_9P_AGAIN;
+    r = sf_r22_pixels_offer(&b->px, t->allocation_id);
     if (r == SOPHIA_9P_BUSY)
         return 0;
     v->filled = 0;
-    if (r == SOPHIA_9P_AGAIN)
-        return not_lent(b, source, role, 1) ? -1 : 1;
+    if (r == SOPHIA_9P_AGAIN) { /* not usable now: the same picture once it is again */
+        if (role == POPOUT)
+            b->popout.painted = 0;
+        else
+            v->painted = 0;
+        return 1;
+    }
     if (r)
         return fail("a picture could not be offered");
     v->lent = (uint8_t)role;
@@ -509,6 +523,8 @@ static int advance(struct bars *b)
             continue;
         if (v->binding != row->binding_generation && !v->lent && !v->request) {
             memset(v, 0, sizeof(*v));
+            if (b->wish == row->source)
+                b->wish = 0;
             v->binding = row->binding_generation;
             v->output = row->output_id;
         }

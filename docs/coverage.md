@@ -863,6 +863,8 @@ one popout. `make OUTPUT_BAR=1 bars` builds `sophia-bars-c` and, with `TARGET_PO
 `sophia-bars-pointer-c`. Neither takes arguments. They draw only after a grant or an input.
 `src/tests/r22_bars_test.c` plays a scripted Session against them, and
 `src/tests/shell_r22_bars.tsv` holds the pictures, shared with the Rust SDK.
+`src/tests/r22_change_test.c` plays the sequence of changing outputs: output 2 comes, goes
+with its popout, comes back, goes while its source is lent, comes back and is rescaled.
 
 `src/r22/allocation.c` holds the codecs of `AllocationRequest` and
 `AllocationResult` with `binding_generation`, 176 and 208 bytes with the

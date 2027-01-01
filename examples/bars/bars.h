@@ -24,7 +24,7 @@ struct bars {
     struct bars_bar bar[SF_R22_MAX_SOURCES]; /* by source */
     struct {
         uint64_t allocation, request;
-        uint32_t on;   /* its source */
+        uint64_t binding; /* that it was asked for on: its source may have another by now */
         uint8_t painted, closing, ended, told;
     } popout;
     uint32_t wish; /* the source whose bar wants the next popout, or 0 */

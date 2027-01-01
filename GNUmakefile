@@ -355,9 +355,10 @@ $(BUILD)/application_pull_test: src/tests/application_client_test.c src/tests/ap
 
 ifeq ($(OUTPUT_BAR),1)
 .PHONY: check-output-bar
-check-output-bar: $(BUILD)/r22_session_test $(BUILD)/r22_sources_test $(BUILD)/r22_bars_test bars
+check-output-bar: $(BUILD)/r22_session_test $(BUILD)/r22_sources_test $(BUILD)/r22_bars_test $(BUILD)/r22_change_test bars
 	$(BUILD)/r22_session_test
 	$(BUILD)/r22_bars_test
+	$(BUILD)/r22_change_test
 	$(BUILD)/r22_sources_test
 # The fixed trial, at each mask.
 BARS = examples/bars/main.c examples/bars/bars.c
@@ -368,6 +369,8 @@ $(BUILD)/sophia-bars-c: $(BARS) examples/bars/bars.h $(LIBRARIES)
 $(BUILD)/sophia-bars-pointer-c: $(BARS) examples/bars/bars.h $(LIBRARIES)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -DBARS_POINTER $(BARS) -L$(BUILD) -lsophia-desktop -lsophia-9p $(LDFLAGS) $(LDLIBS) -o $@
 $(BUILD)/r22_bars_test: src/tests/r22_bars_test.c src/tests/r22_session_test.c src/tests/shell_session_peer.h src/tests/shell_r22_bars.tsv examples/bars/bars.c examples/bars/bars.h $(LIBRARIES)
+	$(CC) $(CPPFLAGS) $(CFLAGS) -UNDEBUG $< examples/bars/bars.c -L$(BUILD) -lsophia-desktop -lsophia-9p -o $@
+$(BUILD)/r22_change_test: src/tests/r22_change_test.c src/tests/r22_bars_test.c src/tests/r22_session_test.c src/tests/shell_session_peer.h src/tests/shell_r22_bars.tsv examples/bars/bars.c examples/bars/bars.h $(LIBRARIES)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -UNDEBUG $< examples/bars/bars.c -L$(BUILD) -lsophia-desktop -lsophia-9p -o $@
 $(BUILD)/r22_sources_test: src/tests/r22_sources_test.c src/r22/sources.h $(LIBRARIES)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -UNDEBUG $< -L$(BUILD) -lsophia-desktop -lsophia-9p -o $@

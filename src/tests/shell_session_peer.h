@@ -33,7 +33,7 @@ struct peer {
     uint32_t fids[64];
     uint8_t files[64];
     unsigned fid_count;
-    uint8_t journal[16384];
+    uint8_t journal[49152];
     size_t journal_used;
     uint64_t sequence, acked;
     uint64_t accepted_sequence;

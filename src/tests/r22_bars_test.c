@@ -44,6 +44,7 @@ static void same_picture(const uint8_t *b, unsigned source, int is_popout, unsig
     assert(!"the picture has no row");
 }
 
+#ifndef BARS_PARTS /* r22_change_test.c takes the parts only */
 static void ended(struct rig *r)
 {
     uint8_t q[512] = {0};
@@ -254,3 +255,4 @@ int main(void)
     puts("revision 22 bars: both masks, three ends of a popout passed");
     return 0;
 }
+#endif
