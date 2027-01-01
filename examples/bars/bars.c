@@ -16,6 +16,7 @@ enum { CANCELLED = 11 }; /* the reason */
 /* A cancelled picture is offered once more. Session may be short of memory for long, so
  * after that only a click on the bar allows another try. */
 enum { TRIES = 2 };
+enum { RETRY_MS = 1000 }; /* of a cancelled cleanup, as revision 20 sets it */
 
 static int fail(const char *what)
 {
@@ -164,6 +165,10 @@ static int action(struct bars *b, const struct sophia_sf_action *a)
     }
     line("r22 action %llu %llu\n", (unsigned long long)a->output_id,
          (unsigned long long)a->target_id);
+    if (b->bar[i - 1].retry_at && !b->bar[i - 1].patient) {
+        b->bar[i - 1].retry_at = 0;
+        b->bar[i - 1].hurried = 1;
+    }
     if (a->target_id == 1) {
         b->bar[i - 1].repaints++;
         b->bar[i - 1].owed = 0;
@@ -259,8 +264,15 @@ static int outcome(struct bars *b, const struct sophia_sft_outcome *o)
         /* Only the bar was to change. A lock does this, and nothing tells of its end, so
          * another frame has to wait for a click. */
         if (o->candidate.reason == CANCELLED && !v->with_popout &&
-            sophia_ob_get_stream(b->px, v->binding, &s) && !s.shown[1].id) {
-            v->owed = 1;
+            sophia_ob_get_stream(b->px, v->binding, &s)) {
+            if (!s.shown[1].id) {
+                v->owed = 1;
+                return 0;
+            }
+            /* The popout was to go. */
+            v->retry_at = b->now_ms + RETRY_MS;
+            v->patient = v->hurried;
+            v->hurried = 0;
             return 0;
         }
         if (!bound(b, v->binding))
@@ -270,6 +282,7 @@ static int outcome(struct bars *b, const struct sophia_sft_outcome *o)
         b->popout.closing = 1; /* Session is withdrawing it. */
         return 0;
     }
+    v->hurried = v->patient = 0;
     if (!v->ready) {
         v->ready = 1;
         line("r22 ready %llu %llu %u\n", (unsigned long long)v->output,
@@ -444,7 +457,7 @@ static int show(struct bars *b, uint32_t source)
     uint32_t i;
     int r;
     /* A popout that is asked for names what the bar shows now. */
-    if (!sophia_ob_held(b->px, v->binding, BAR, &t) || (streams && s.next[0].id) ||
+    if (!sophia_ob_held(b->px, v->binding, BAR, &t) || (streams && s.next[0].id) || v->retry_at ||
         (b->popout.request && !b->popout.allocation && b->popout.binding == v->binding))
         return 0;
     if (mine && b->popout.closing && streams && s.shown[1].id)
@@ -500,7 +513,7 @@ static int draw(struct bars *b, uint32_t source)
         v->filled = 0;
         return 1;
     }
-    if (!has_bar || v->lent || (!role && !popout && !bar))
+    if (!has_bar || v->lent || (!role && ((!popout && !bar) || v->retry_at)))
         return 0;
     if (!role) {
         role = popout ? POPOUT : BAR;
@@ -579,8 +592,12 @@ int bars_step(struct bars *b)
 {
     const struct sophia_sf_record *e;
     int r = 0;
+    uint32_t i;
     if (check_tickets(b))
         return -1;
+    for (i = 0; i < SOPHIA_OB_MAX_SOURCES; i++)
+        if (b->bar[i].retry_at && b->now_ms >= b->bar[i].retry_at)
+            b->bar[i].retry_at = b->bar[i].patient = 0;
     while (!sophia_ss_event(b->session, &e) && !(r = event(b, e)))
         if (sophia_ss_consume(b->session))
             return 0; /* the session has ended, and the caller sees why */
@@ -592,4 +609,14 @@ int bars_step(struct bars *b)
         return sophia_ss_state(b->session) == SOPHIA_SS_READY ? -1 : 0;
     (void)sophia_ss_ack(b->session);
     return 0;
+}
+
+int bars_timeout(const struct bars *b)
+{
+    uint64_t first = 0;
+    uint32_t i;
+    for (i = 0; i < SOPHIA_OB_MAX_SOURCES; i++)
+        if (b->bar[i].retry_at && (!first || b->bar[i].retry_at < first))
+            first = b->bar[i].retry_at;
+    return !first ? -1 : first > b->now_ms ? (int)(first - b->now_ms) : 0;
 }

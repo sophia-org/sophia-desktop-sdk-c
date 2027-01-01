@@ -550,9 +550,41 @@ static void cancelled_frames(uint64_t mask)
     stop(&r);
 }
 
+/* A lock comes with a popout open: Session cancels the frame that takes it away. */
+static void cancelled_hide(uint64_t mask)
+{
+    struct rig r;
+    unsigned frames;
+    start(&r, mask);
+    click(&r, B, 2);
+    assert(now.place[UP].allocation && now.up == B);
+    frames = now.frames[B];
+    now.dark = 1;
+    bars.now_ms = 5000;
+    click(&r, B, 0);
+    assert(now.cancelled == 1 && bars_timeout(&bars) == 1000);
+    bars.now_ms = 5999;
+    other_goes_on(&r);
+    assert(now.cancelled == 1);
+    bars.now_ms = 6000; /* due */
+    go(&r);
+    assert(now.cancelled == 2);
+    /* A click on that bar brings the next one forward. */
+    now.dark = 0;
+    bars.now_ms = 6500;
+    go(&r);
+    assert(now.cancelled == 2 && now.frames[B] == frames && now.place[UP].allocation);
+    click(&r, B, 1);
+    assert(now.frames[B] == frames + 2 && now.tone[B] == 2);
+    assert(!now.place[UP].allocation && !bars.popout.allocation && bars_timeout(&bars) == -1);
+    stop(&r);
+}
+
 int main(void)
 {
     load();
+    cancelled_hide(0);
+    cancelled_hide(SF_R20_POINTER);
     cancelled_frames(0);
     cancelled_frames(SF_R20_POINTER);
     pressure(0);
@@ -560,6 +592,6 @@ int main(void)
     sequence(0);
     sequence(SF_R20_POINTER);
     crossings();
-    puts("revision 22 change of outputs: both masks, cancelled loans and frames, and three crossings passed");
+    puts("revision 22 change of outputs: both masks, cancelled loans, frames and hides, and three crossings passed");
     return 0;
 }

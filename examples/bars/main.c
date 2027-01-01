@@ -134,7 +134,10 @@ static int run(uint32_t root) {
     return fail("the shell session did not start");
   while (!stopping) {
     struct pollfd fd = {sophia_ss_poll_fd(&session), sophia_ss_poll_events(&session), 0};
-    if (poll(&fd, 1, sophia_ss_timeout(&session, now_ms())) < 0 && errno != EINTR)
+    int wait = sophia_ss_timeout(&session, now_ms()), retry = bars_timeout(&bars);
+    if (retry >= 0 && (wait < 0 || retry < wait))
+      wait = retry;
+    if (poll(&fd, 1, wait) < 0 && errno != EINTR)
       return fail("poll");
     if (stopping)
       break;
@@ -144,6 +147,7 @@ static int run(uint32_t root) {
     if (sophia_ss_state(&session) == SOPHIA_SS_READY && !started++ &&
         bars_start(&bars, &session, sources, (uint32_t)source_count))
       return -1;
+    bars.now_ms = now_ms();
     if (sophia_ss_state(&session) == SOPHIA_SS_READY && bars_step(&bars))
       return -1;
     /* Anything else than a closed connection was a fault. */

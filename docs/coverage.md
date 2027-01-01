@@ -911,6 +911,8 @@ with its popout, comes back, goes while its source is lent, comes back and is re
 It also cancels the loan of a bar that stays bound. The bar keeps its last picture, offers
 the same one once more, and after a second cancellation waits for the next click on it.
 If Session cancels the frame instead, the bar keeps the picture for its next click.
+If Session cancels the frame that takes a popout away, as at a lock, the bar tries again after
+1000 ms, or once sooner after a click on it, as revision 20 sets it.
 
 `src/r22/allocation.c` holds the codecs of `AllocationRequest` and
 `AllocationResult` with `binding_generation`, 176 and 208 bytes with the

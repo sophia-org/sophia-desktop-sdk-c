@@ -1,5 +1,6 @@
 /* One bar on every output, with one popout, for the fixed trial of draft shell revision 22.
- * It draws only after a grant or an input, never by time.
+ * It draws only after a grant or an input. Time matters to one thing: taking a popout away
+ * is tried again 1000 ms after Session has cancelled it.
  *
  * The left half of a bar repaints that bar in the next of four tones. The right half opens a
  * popout below it, and a press outside closes that. Four lines on standard error tell what
@@ -19,6 +20,10 @@ struct bars_bar {
     uint64_t filling;     /* the allocation that `filled` is for */
     uint8_t filled, lent; /* the role whose picture is painted, and then lent */
     uint8_t owed; /* Session cancelled the frame with the newest picture: a click shows it */
+    /* When to try again to take the popout away, or 0. Until then this bar commits and opens
+     * nothing. One click can bring it forward, but not twice in a row. */
+    uint64_t retry_at;
+    uint8_t hurried, patient;
     uint8_t cancelled;    /* loans of this bar that Session cancelled since the last picture */
 };
 struct bars {
@@ -37,6 +42,7 @@ struct bars {
         uint64_t generation, qid;
         int due;
     } objects[SOPHIA_SF_OBJECT_KINDS + 1];
+    uint64_t now_ms; /* set before each step, and never smaller */
     int fetching, granted; /* granted: ever, on this connection */
 };
 
@@ -49,4 +55,6 @@ int bars_start(struct bars *, struct sophia_ss *, uint8_t *const *sources, uint3
 /* Takes every event, fetches what was announced and takes every step that can be taken now.
  * Returns 0, or -1 after a message. */
 int bars_step(struct bars *);
+/* Milliseconds from now_ms until the next step that no event brings, or -1. */
+int bars_timeout(const struct bars *);
 #endif
