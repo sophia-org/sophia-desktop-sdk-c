@@ -59,7 +59,7 @@ FILE_TESTS += shell_focused_labels_test
 FILE_TESTS += shell_request_stream_test shell_panel_session_test
 FILE_TESTS += shell_r20_test shell_r20_pointer_test shell_r20_commit_test
 # Draft codecs. Each test includes its source, so no ordinary library contains it.
-FILE_TESTS += shell_r22_bindings_test shell_r22_selection_test shell_r22_allocation_test shell_r22_discovery_test shell_r22_matching_test shell_r22_frame_test
+FILE_TESTS += shell_r22_bindings_test shell_r22_selection_test shell_r22_allocation_test shell_r22_discovery_test shell_r22_matching_test shell_r22_frame_test shell_r22_loans_test
 $(BUILD)/shell_r22_bindings_test: src/r22/bindings.c src/r22/bindings.h
 $(BUILD)/shell_r22_selection_test: src/r22/selection.c src/r22/selection.h
 $(BUILD)/shell_r22_allocation_test: src/r22/allocation.c src/r22/allocation.h src/r22/bindings.h
@@ -67,6 +67,7 @@ $(BUILD)/shell_r22_discovery_test: src/r22/discovery.c src/r22/discovery.h
 $(BUILD)/shell_r22_frame_test: src/r22/frame.c src/r22/frame.h src/r22/bindings.h src/tests/shell_r22_frames.tsv
 $(BUILD)/shell_r22_matching_test: LDLIBS += src/r22/bindings.c src/r22/discovery.c
 $(BUILD)/shell_r22_matching_test: src/r22/matching.c src/r22/matching.h src/r22/bindings.c src/r22/bindings.h src/r22/discovery.c src/r22/discovery.h src/tests/shell_r22_matching.tsv
+$(BUILD)/shell_r22_loans_test: src/r22/loans.c src/r22/loans.h src/r22/matching.h src/r22/selection.h src/tests/shell_r22_loan_records.tsv src/tests/shell_r22_loans.tsv
 FILE_TESTS += panel_client_test shell_launcher_session_test
 $(BUILD)/panel_client_test: examples/panel/main.c
 FILE_TESTS += shell_workspace_wheel_test

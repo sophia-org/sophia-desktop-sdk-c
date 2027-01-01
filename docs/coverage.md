@@ -862,6 +862,30 @@ Rust SDK.
 No session submits or accepts these records. Nothing compares an outcome with its
 stream's binding yet.
 
+`src/r22/loans.c` holds the codecs of `SP1O`, `SP1Q` and `SP1R` and the state of
+one pixel loan for each of up to three bars. `SP1O` keeps its layout, but its
+topology field carries the binding generation. The replies name neither binding
+nor source, so they are matched by loan number, resource and generation. The
+records are in `src/tests/shell_r22_loan_records.tsv` and the scripted loans in
+`src/tests/shell_r22_loans.tsv`, both shared with the Rust SDK.
+
+- A source can be bound to another output while the last replies for the old one
+  are still unread. Each loan keeps the row it was offered with, and that is what
+  its result names. The source can be painted again only after `SP1R` and the
+  write reply.
+- A source takes another binding only after `ResourceReleased` for every picture
+  that Session accepted from it. Other sources go on.
+- A resource id belongs to the source that first had it accepted. Each accepted
+  offer uses the next generation. A refused write uses none, but its loan number
+  is not used again.
+- After `ESTALE` the same allocation generation is not offered again.
+- One `SP1O` write waits for its reply at a time. Every offer is for the whole
+  image, and so is every `SP1Q`.
+- Any reply that does not fit changes nothing and must end the connection.
+
+Popout and overlay loans are refused: the draft does not say how their resource
+ids follow a move to another output. No session calls this code.
+
 ## Shell revision 21 and admin version 2 drafts
 
 The [shell draft](../spec/sophia-shell-r21.md) describes named openings
