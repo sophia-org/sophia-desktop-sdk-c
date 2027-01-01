@@ -8,6 +8,7 @@
  * the connection. It does not paint or offer again a source whose loan had not ended. */
 #include "allocation.h"
 #include "record.h"
+#include "selection.h"
 
 enum { SF_R22_READ_OUTPUTS = 1, SF_R22_READ_BINDINGS = 2 }; /* also names the two files */
 
@@ -21,8 +22,8 @@ struct sf_r22_feed {
 /* SDK-owned fields. */
 struct sf_r22_client {
     uint64_t connection_epoch, content_epoch, channel;
-    uint32_t sources;
-    int overlay, ended, have_record;
+    uint32_t sources, most_allocations, most_on_output;
+    int popouts, overlay, ended, have_record;
     struct sf_r22_feed feeds[2];
     struct sophia_sf_outputs outputs;
     struct sf_r22_bindings bindings;
@@ -35,10 +36,10 @@ struct sf_r22_client {
     struct sf_r22_record record;
 };
 
-/* `sources` is max_bar_sources. `overlay` is 1 if CONTENT_OVERLAY was selected.
- * Returns 0, or -4 for a bad argument. */
+/* The decoded Limits and the selected extensions. An overlay needs both CONTENT_OVERLAY
+ * and max_overlays 1. Returns 0, or -4 for a bad argument. */
 int sf_r22_client_init(struct sf_r22_client *, uint64_t connection_epoch, uint64_t content_epoch,
-                       uint64_t channel, uint32_t sources, int overlay);
+                       uint64_t channel, const struct sf_r22_limits *, uint64_t extensions);
 
 /* Each of these returns 0, -1 if the client has ended, then or before, or -4 for a bad
  * argument, which changes nothing. Call them in the order of the journal and the reads.
@@ -54,7 +55,8 @@ int sf_r22_client_read(struct sf_r22_client *, int file, const void *src, size_t
 /* What a read of pixel-pull-v1 returned. */
 int sf_r22_client_discovery(struct sf_r22_client *, const void *src, size_t bytes);
 /* An AllocationResult, envelope included. It names no role, so the caller gives that of
- * its request. The role is used only for a grant. */
+ * its request. The role is used only for a grant. A grant beyond what may be held at once
+ * ends the client, and so does an end that names another generation than the held one. */
 int sf_r22_client_result(struct sf_r22_client *, const void *src, size_t bytes, uint32_t role);
 
 /* The files to read, or to read again, before anything new may be asked for: 0, or

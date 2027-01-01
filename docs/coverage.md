@@ -860,9 +860,10 @@ accepted record gives rows to use. It keeps what the matching said of each row.
 
 `src/r22/client.c` joins `Outputs`, `OutputBindings`, the grants and the last
 `SP2D` record of one connection, from the bytes that were read. It follows the
-rulings for the private trial, which the draft does not contain yet. Four tables
+rulings for the private trial, which the draft does not contain yet. Five tables
 are shared with the Rust SDK: `shell_r22_joined.tsv`, `shell_r22_client.tsv`,
-`shell_r22_identity.tsv` and `shell_r22_identity_more.tsv` in `src/tests/`.
+`shell_r22_identity.tsv`, `shell_r22_identity_more.tsv` and `shell_r22_held.tsv`
+in `src/tests/`.
 
 - A proven contradiction ends the client for good: a refused `SP2D` record, two
   files that disagree under the same facts, a file or grant that is malformed or of
@@ -882,6 +883,16 @@ are shared with the Rust SDK: `shell_r22_joined.tsv`, `shell_r22_client.tsv`,
 - It keeps the last file, the highest generation and the newest binding seen on each
   source. An older identity is forgotten, and so is one that only an ended grant
   named. `SP2D` has no revision, so an older generation in it proves nothing.
+- It holds one bar on an output, at most `max_bar_sources` bars, one popout, and one
+  overlay if `CONTENT_OVERLAY` was selected and `max_overlays` is 1. That is four
+  allocations, or five with an overlay. A lower `max_allocations_total` or
+  `max_allocations_per_output` counts too, and both include the overlay. A grant
+  beyond any of these ends the client.
+- A change counts once. Only a release or an invalidation that names the held
+  generation makes room. One that names another generation ends the client.
+- `a-sixth-live-allocation` in `shell_r22_identity_more.tsv` is older than this bound.
+  It held two popouts and ended only at the sixth allocation. The bytes are kept, the
+  test skips the case, and `shell_r22_held.tsv` ends at the second popout.
 - It sets no time limit, sends nothing and closes nothing. After the end the caller
   closes the connection, and does not reuse a source whose loan had not ended.
 

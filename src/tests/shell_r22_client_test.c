@@ -10,7 +10,24 @@
 enum { ROOM = 1024, EPOCH = 41, GRANT = 42, CHANNEL = 43, OUTPUTS = SF_R22_READ_OUTPUTS,
        BINDINGS = SF_R22_READ_BINDINGS };
 
-static unsigned wrong;
+static unsigned wrong, replaced;
+
+/* The numbers of the first host, unless a case names others. */
+static struct sf_r22_limits granted(uint32_t sources, int overlays)
+{
+    struct sf_r22_limits v = {.max_bar_sources = (uint16_t)sources};
+    v.base.base.max_allocations_total = 16;
+    v.base.base.max_allocations_per_output = 4;
+    v.base.base.max_popouts_per_output = 3;
+    v.base.max_overlays = (uint32_t)overlays;
+    return v;
+}
+
+static int start(struct sf_r22_client *c, uint32_t sources, int overlay)
+{
+    const struct sf_r22_limits v = granted(sources, overlay);
+    return sf_r22_client_init(c, EPOCH, GRANT, CHANNEL, &v, overlay ? SF_R20_OVERLAY : 0);
+}
 
 static size_t unhex(const char *s, uint8_t *b)
 {
@@ -155,7 +172,7 @@ static void state(char **f)
     size_t n;
     binding = number(&s);
     allocation = number(&s);
-    assert(!sf_r22_client_init(&c, EPOCH, GRANT, CHANNEL, (uint32_t)atoi(f[8]), atoi(f[7])));
+    assert(!start(&c, (uint32_t)atoi(f[8]), atoi(f[7])));
     for (s = f[12]; *s && *s != '-'; count++) {
         assert(count < SF_R22_MAX_TARGETS);
         memset(&t, 0, sizeof(t));
@@ -204,7 +221,7 @@ static void feed(char **f)
     struct sf_r22_client c;
     char pin[2][24] = {"", ""}, *step, *next;
     uint64_t fresh = 1;
-    assert(!sf_r22_client_init(&c, EPOCH, GRANT, CHANNEL, 3, 0));
+    assert(!start(&c, 3, 0));
     for (step = f[2]; step; step = next) {
         char verb[12], which, a[24] = "", w[24] = "", *at;
         const char *want, *got;
@@ -269,26 +286,38 @@ static size_t control(uint8_t *b, const char *magic, uint64_t sequence)
     return 96;
 }
 
-static void bar(struct sf_r22_client *c)
+/* SP2D with bar 21 on source 1, and maybe its overlay 22. */
+static size_t row_bytes(uint8_t *b, int overlay)
 {
-    static const uint64_t one[1][2] = {{1, 3}};
-    const struct sf_r22_target t = {21, 1, 1, 3, 64, 2, 1, 1, SF_R22_BAR};
-    const uint64_t v[] = {EPOCH, GRANT, CHANNEL, 1, 21, 1, 1, 3, 64, 2, 1};
-    uint8_t b[ROOM] = "SP2D";
+    const uint64_t v[] = {EPOCH, GRANT, CHANNEL, 1 + (uint64_t)overlay, 21, 1, 1, 3, 64, 2, 1};
+    const uint32_t bytes = 104 + 64 * (uint32_t)overlay;
     unsigned i;
-    assert(!sf_r22_client_init(c, EPOCH, GRANT, CHANNEL, 2, 0));
-    assert(!sf_r22_client_opened(c, OUTPUTS) && !sf_r22_client_opened(c, BINDINGS));
-    assert(!sf_r22_client_read(c, OUTPUTS, b, outputs_bytes(b, 9, one, 1), 1));
-    assert(!sf_r22_client_read(c, BINDINGS, b, bindings_bytes(b, 9, 1, SF_R22_BOUND), 2));
-    assert(!grant(c, &t));
-    memset(b, 0, sizeof(b));
+    memset(b, 0, ROOM);
     memcpy(b, "SP2D", 4);
-    sf_put(b + 4, 104, 4);
+    sf_put(b + 4, bytes, 4);
     for (i = 0; i < 11; i++)
         sf_put(b + 8 + 8 * i, v[i], 8);
     sf_put(b + 96, 1, 4);
     sf_put(b + 100, SF_R22_BAR, 4);
-    assert(!sf_r22_client_discovery(c, b, 104) && sf_r22_client_record(c)->usable == 1);
+    if (overlay) {
+        memcpy(b + 104, b + 40, 64);
+        sf_put(b + 104, 22, 8);
+        sf_put(b + 164, SF_R22_OVERLAY, 4);
+    }
+    return bytes;
+}
+
+static void bar(struct sf_r22_client *c)
+{
+    static const uint64_t one[1][2] = {{1, 3}};
+    const struct sf_r22_target t = {21, 1, 1, 3, 64, 2, 1, 1, SF_R22_BAR};
+    uint8_t b[ROOM];
+    assert(!start(c, 2, 0));
+    assert(!sf_r22_client_opened(c, OUTPUTS) && !sf_r22_client_opened(c, BINDINGS));
+    assert(!sf_r22_client_read(c, OUTPUTS, b, outputs_bytes(b, 9, one, 1), 1));
+    assert(!sf_r22_client_read(c, BINDINGS, b, bindings_bytes(b, 9, 1, SF_R22_BOUND), 2));
+    assert(!grant(c, &t));
+    assert(!sf_r22_client_discovery(c, b, row_bytes(b, 0)) && sf_r22_client_record(c)->usable == 1);
 }
 
 static void close_row(char **f)
@@ -361,7 +390,7 @@ static void step(char **f)
     if (strcmp(last, f[0])) {
         assert(strlen(f[0]) < sizeof(last));
         strcpy(last, f[0]);
-        assert(!sf_r22_client_init(&c, EPOCH, GRANT, CHANNEL, 3, 0));
+        assert(!start(&c, 3, 0));
         assert(!sf_r22_loans_init(&l, EPOCH, GRANT, CHANNEL, 3, 64, 64));
     }
     if (!strcmp(f[2], "announced")) {
@@ -375,8 +404,18 @@ static void step(char **f)
         (void)sf_r22_client_read(&c, (int)i + 1, b, n, pinned[i]);
     } else if (!strcmp(f[2], "discovered")) {
         (void)sf_r22_client_discovery(&c, b, n);
+    } else if (!strcmp(f[2], "negotiated")) {
+        struct sf_r22_limits limits = granted((uint32_t)number(&s), 0);
+        limits.base.base.max_allocations_total = (uint32_t)number(&s);
+        limits.base.base.max_allocations_per_output = (uint32_t)number(&s);
+        limits.base.base.max_popouts_per_output = (uint32_t)number(&s);
+        v = number(&s);
+        limits.base.max_overlays = (uint32_t)v;
+        assert(!sf_r22_client_init(&c, EPOCH, GRANT, CHANNEL, &limits, v ? SF_R20_OVERLAY : 0));
     } else if (!strcmp(f[2], "allocated")) {
-        (void)sf_r22_client_result(&c, b, n, strcmp(s, "popout") ? SF_R22_BAR : SF_R22_POPOUT);
+        (void)sf_r22_client_result(&c, b, n, !strcmp(s, "popout")    ? SF_R22_POPOUT
+                                             : !strcmp(s, "overlay") ? SF_R22_OVERLAY
+                                                                     : SF_R22_BAR);
     } else if (!strcmp(f[2], "start")) {
         assert(sscanf(s, "%" SCNu64 " %" SCNu64 ".%" SCNu64, &v, &id, &generation) == 3);
         record = sf_r22_client_record(&c);
@@ -404,7 +443,7 @@ static void step(char **f)
         strcpy(got, l.slots[atoi(s) - 1].phase == SF_R22_LOAN_FREE ? "free" : "taken");
     }
     expect(f[0], f[1], f[9], got);
-    if (!strcmp(f[2], "opened"))
+    if (!strcmp(f[2], "opened") || !strcmp(f[2], "negotiated"))
         return;
     answer(&c, verdict, ask, change, usable);
     expect(f[0], f[1], f[5], strncmp(verdict, "read-", 5) ? verdict : "wait");
@@ -431,6 +470,12 @@ static unsigned table(const char *path)
             assert(*s);
             *s++ = 0;
         }
+        /* Accepted before at most four may be held without an overlay. It had two popouts
+         * and ended only at the sixth. shell_r22_held.tsv says it ends at the second popout. */
+        if (!strcmp(f[0], "a-sixth-live-allocation")) {
+            replaced++;
+            continue;
+        }
         if (n == 10)
             step(f);
         else if (!strcmp(f[0], "state") && n == 14)
@@ -454,13 +499,19 @@ static void arguments(void)
     static const uint64_t one[1][2] = {{1, 3}};
     struct sf_r22_client c, before;
     uint8_t b[ROOM] = {0};
+    struct sf_r22_limits v = granted(1, 0);
     size_t n;
-    assert(sf_r22_client_init(NULL, 1, 1, 1, 1, 0) == -4);
-    assert(sf_r22_client_init(&c, 0, 1, 1, 1, 0) == -4);
-    assert(sf_r22_client_init(&c, 1, 0, 1, 1, 0) == -4);
-    assert(sf_r22_client_init(&c, 1, 1, 0, 1, 0) == -4);
-    assert(sf_r22_client_init(&c, 1, 1, 1, 0, 0) == -4);
-    assert(sf_r22_client_init(&c, 1, 1, 1, 4, 0) == -4);
+    assert(sf_r22_client_init(NULL, 1, 1, 1, &v, 0) == -4);
+    assert(sf_r22_client_init(&c, 0, 1, 1, &v, 0) == -4);
+    assert(sf_r22_client_init(&c, 1, 0, 1, &v, 0) == -4);
+    assert(sf_r22_client_init(&c, 1, 1, 0, &v, 0) == -4);
+    assert(sf_r22_client_init(&c, 1, 1, 1, NULL, 0) == -4);
+    assert(start(&c, 0, 0) == -4 && start(&c, 4, 0) == -4);
+    v.base.base.max_allocations_total = 0;
+    assert(sf_r22_client_init(&c, 1, 1, 1, &v, 0) == -4);
+    v = granted(1, 0);
+    v.base.base.max_allocations_per_output = 0;
+    assert(sf_r22_client_init(&c, 1, 1, 1, &v, 0) == -4);
     bar(&c);
     before = c;
     assert(sf_r22_client_announced(&c, NULL, 56) == -4);
@@ -473,7 +524,6 @@ static void arguments(void)
     assert(sf_r22_client_result(&c, NULL, 208, SF_R22_BAR) == -4);
     n = result_bytes(b, 1, &next);
     assert(sf_r22_client_result(&c, b, n, 0) == -4 && sf_r22_client_result(&c, b, n, 3) == -4);
-    assert(sf_r22_client_result(&c, b, n, SF_R22_OVERLAY) == -4); /* not selected */
     assert(!memcmp(&c, &before, sizeof(c)));
     assert(!sf_r22_client_opened(&c, OUTPUTS) && sf_r22_client_opened(&c, OUTPUTS) == -4);
     n = outputs_bytes(b, 9, one, 1);
@@ -512,7 +562,7 @@ static void alone(void)
     struct sf_r22_target t;
     struct sf_r22_client first, c;
     uint8_t b[ROOM];
-    assert(!sf_r22_client_init(&first, EPOCH, GRANT, CHANNEL, 2, 0));
+    assert(!start(&first, 2, 0));
     assert(!read_outputs(&first, 9, two, 2, 1) && !grant(&first, &held));
     /* The same facts with other outputs, before any bindings are read. */
     c = first;
@@ -554,6 +604,45 @@ static void alone(void)
     c = first;
     t.output_id = 2;
     assert(grant(&c, &t) == -1);
+    /* A grant that there is room for, from another connection or another grant. */
+    {
+        static const unsigned at[] = {8, SOPHIA_SF_HEADER_BYTES + 8, SOPHIA_SF_HEADER_BYTES + 16};
+        unsigned k;
+        size_t n;
+        for (k = 0; k < 4; k++) {
+            assert(!start(&c, 2, 0));
+            n = result_bytes(b, 1, &held);
+            if (k < 3)
+                b[at[k]]++;
+            assert(sf_r22_client_result(&c, b, n, SF_R22_BAR) == (k < 3 ? -1 : 0));
+        }
+    }
+    /* A popout whose bar is not held takes no place of a bar. */
+    assert(!start(&c, 2, 0));
+    t = held;
+    t.role = SF_R22_POPOUT;
+    assert(!grant(&c, &t));
+    t = held;
+    t.allocation_id = 22;
+    assert(!grant(&c, &t) && c.held_count == 2);
+    /* CONTENT_OVERLAY can be selected with max_overlays 0. Then neither a grant nor a row
+     * may be an overlay. */
+    {
+        struct sf_r22_limits v = granted(2, 0);
+        unsigned k;
+        t = held;
+        t.allocation_id = 22;
+        t.role = SF_R22_OVERLAY;
+        for (k = 0; k < 4; k++) {
+            v.base.max_overlays = k & 1;
+            assert(!sf_r22_client_init(&c, EPOCH, GRANT, CHANNEL, &v, k & 2 ? SF_R20_OVERLAY : 0));
+            first = c;
+            assert(grant(&c, &held) == 0 && grant(&c, &t) == (k == 3 ? 0 : -1));
+            c = first;
+            assert(sf_r22_client_discovery(&c, b, row_bytes(b, 1)) ==
+                   (k == 3 ? 0 : -1));
+        }
+    }
     /* A binding that has retired is stale and not newer. Neither row is usable. */
     bar(&c);
     assert(!sf_r22_client_result(&c, b, result_bytes(b, 3, &held), SF_R22_BAR));
@@ -573,9 +662,11 @@ int main(void)
     unsigned steps = table("src/tests/shell_r22_client.tsv");
     unsigned identity = table("src/tests/shell_r22_identity.tsv") +
                         table("src/tests/shell_r22_identity_more.tsv");
+    unsigned held = table("src/tests/shell_r22_held.tsv");
     arguments();
     alone();
-    printf("revision 22 client: %u joined rows, %u and %u steps, %u wrong\n", rows, steps,
-           identity, wrong);
-    return rows != 123 || steps != 1044 || identity != 518 || wrong;
+    printf("revision 22 client: %u joined rows, %u, %u and %u steps, %u wrong\n", rows,
+           steps, identity, held, wrong);
+    return rows != 123 || steps != 1044 || identity != 504 || replaced != 14 || held != 428 ||
+           wrong;
 }

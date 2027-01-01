@@ -5,16 +5,21 @@
 enum { GRANTED = 1, REJECTED = 2 };
 
 int sf_r22_client_init(struct sf_r22_client *c, uint64_t connection_epoch, uint64_t content_epoch,
-                       uint64_t channel, uint32_t sources, int overlay)
+                       uint64_t channel, const struct sf_r22_limits *limits, uint64_t extensions)
 {
-    if (!c || !connection_epoch || !content_epoch || !channel || !sources || sources > 3)
+    const struct sophia_sf_limits *v = limits ? &limits->base.base : NULL;
+    if (!c || !connection_epoch || !content_epoch || !channel || !v || !limits->max_bar_sources ||
+        limits->max_bar_sources > 3 || !v->max_allocations_total || !v->max_allocations_per_output)
         return -4;
     memset(c, 0, sizeof(*c));
     c->connection_epoch = connection_epoch;
     c->content_epoch = content_epoch;
     c->channel = channel;
-    c->sources = sources;
-    c->overlay = overlay != 0;
+    c->sources = limits->max_bar_sources;
+    c->most_allocations = v->max_allocations_total;
+    c->most_on_output = v->max_allocations_per_output;
+    c->popouts = v->max_popouts_per_output != 0;
+    c->overlay = (extensions & SF_R20_OVERLAY) && limits->base.max_overlays;
     return 0;
 }
 
@@ -296,6 +301,25 @@ int sf_r22_client_discovery(struct sf_r22_client *c, const void *src, size_t byt
     return judge(c);
 }
 
+/* Is there room for a new allocation? One bar on an output, max_bar_sources bars, and one
+ * popout and one overlay on the connection: so four, or five with an overlay. */
+static int room(const struct sf_r22_client *c, uint64_t output, uint32_t role)
+{
+    const uint32_t most = role == SF_R22_BAR      ? c->sources
+                          : role == SF_R22_POPOUT ? (uint32_t)c->popouts
+                                                  : (uint32_t)c->overlay;
+    uint32_t i, on_output = 0, same_role = 0;
+    for (i = 0; i < c->held_count; i++) {
+        const struct sf_r22_target *h = &c->held[i];
+        if (role == SF_R22_BAR && h->role == role && h->output_id == output)
+            return 0;
+        on_output += h->output_id == output;
+        same_role += h->role == role;
+    }
+    return c->held_count < c->most_allocations && on_output < c->most_on_output &&
+           same_role < most;
+}
+
 int sf_r22_client_result(struct sf_r22_client *c, const void *src, size_t bytes, uint32_t role)
 {
     struct sf_r22_allocation_result r;
@@ -310,7 +334,7 @@ int sf_r22_client_result(struct sf_r22_client *c, const void *src, size_t bytes,
         v->grant_content_epoch != c->content_epoch)
         return end(c);
     if (v->status == GRANTED && role != SF_R22_BAR && role != SF_R22_POPOUT &&
-        (role != SF_R22_OVERLAY || !c->overlay))
+        role != SF_R22_OVERLAY)
         return -4;
     if (v->status == REJECTED)
         return 0;
@@ -322,14 +346,17 @@ int sf_r22_client_result(struct sf_r22_client *c, const void *src, size_t bytes,
          !same_output(h->output_id, h->output_generation, v->output_id, v->output_generation)))
         return end(c);
     if (v->status != GRANTED) {
-        /* Released or invalidated. */
-        if (h < c->held + c->held_count)
+        /* Released or invalidated. The journal is in order, so it names the held one. */
+        if (h < c->held + c->held_count) {
+            if (v->allocation_generation != h->allocation_generation)
+                return end(c);
             *h = c->held[--c->held_count];
+        }
         return judge(c);
     }
     if (h == c->held + c->held_count) {
         /* New ids come from one counter that only rises. */
-        if (c->held_count == SF_R22_MAX_TARGETS || v->allocation_id <= c->highest_allocation)
+        if (!room(c, v->output_id, role) || v->allocation_id <= c->highest_allocation)
             return end(c);
         c->held_count++;
     } else if (h->role != role || v->allocation_generation - 1 != h->allocation_generation) {
