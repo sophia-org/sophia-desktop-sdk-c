@@ -789,7 +789,8 @@ scripted: no Sophia host offers revision 22 yet. This build cannot be installed
 and cannot be joined with `TARGET_POINTER=1`.
 
 The session only reads. It refuses every submission and ends on an event of a
-later slice. Pixels and input have no code yet, and discovery only a decoder.
+later slice. Input has no code yet, pixels only the codecs of their frame records,
+and discovery only a decoder.
 
 `src/r22/allocation.c` holds the codecs of `AllocationRequest` and
 `AllocationResult` with `binding_generation`, 176 and 208 bytes with the
@@ -842,6 +843,24 @@ mismatch. Only a held row may be used. Three reports stand beside the rows:
 not say what a client does after a mismatch, or with a held grant that has no
 row. It does not say how to treat a source above `max_bar_sources` on a binding
 that the client has not read. No session calls the check, so nothing acts on it.
+
+`src/r22/frame.c` holds the codecs of `FrameStreamOpen`, `FrameStreamClose`,
+`FrameStreamOpened`, `FrameStreamClosed`, `FrameCommit` and `FrameOutcome`. Their
+layouts do not change. The field named `facts_generation` now carries the binding
+generation, which the codecs take and return on its own. In the record that field
+stays 0, and encoding refuses any other value, so the generation of `Outputs`
+cannot be sent by mistake. `src/tests/shell_r22_frames.tsv` is shared with the
+Rust SDK.
+
+- A zero binding is refused. A retired generation and one that was never issued
+  decode, because Session judges them. The test holds this SDK's reading of that.
+- When an output is bound again to the same source, only the binding generation
+  need differ. The table has such a pair for each record.
+- A commit is a bar, or a bar and its popout. An overlay or an embedded image is
+  refused. `FrameRefused` names no binding and keeps the older codec.
+
+No session submits or accepts these records. Nothing compares an outcome with its
+stream's binding yet.
 
 ## Shell revision 21 and admin version 2 drafts
 
