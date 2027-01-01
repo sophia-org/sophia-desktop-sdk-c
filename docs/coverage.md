@@ -1069,20 +1069,25 @@ describes requests for a named opening. Their layouts and golden tables
 are included for review.
 
 Of the shell draft, this SDK has only private codecs for selection, the
-312-byte Limits object and the 136-byte `AllocationRequest`. They cover all
-sixteen sets of `TARGET_POINTER`, `CONTENT_OVERLAY`, `NAMED_OPENINGS` and
-`POPOUT_KEYS`. Revision 20's codec checks the first 296 bytes of Limits. The
-request takes an overlay, role 4, only with `CONTENT_OVERLAY`, and a nonzero
-`opening_event_id` only to acquire a popout when both `NAMED_OPENINGS` and
-`POPOUT_KEYS` were selected. The revision's other records have no codec:
-`NamedOpenings`, `Action` of kind 5, `TAKES_KEYS`, the key lease and the
-overlay's part of a commit. No client here can offer the revision, and no admin
-version 2 command is implemented.
+312-byte Limits object, the 136-byte `AllocationRequest`, `NamedOpenings` and
+the `Action` of kind 5. They cover all sixteen sets of `TARGET_POINTER`,
+`CONTENT_OVERLAY`, `NAMED_OPENINGS` and `POPOUT_KEYS`. Revision 20's codec
+checks the first 296 bytes of Limits. The request takes an overlay, role 4,
+only with `CONTENT_OVERLAY`, and a nonzero `opening_event_id` only to acquire a
+popout when both `NAMED_OPENINGS` and `POPOUT_KEYS` were selected.
+`NamedOpenings` and kind 5 need `NAMED_OPENINGS`. A separate check applies the
+rule that a number means one name for the whole connection. How often a list
+takes effect is left to Session.
+
+These have no codec yet: the `ActionAck` of an opening, which has an
+`action_id` and no target, `TAKES_KEYS`, the key lease and the overlay's part
+of a commit. No client here can offer the revision, and no admin version 2
+command is implemented.
 
 The codecs are in `src/r21/`. Only their tests contain them; no library does.
-`shell_r21_selection.tsv` and `shell_r21_allocations.tsv` in `src/tests/` hold
-166 and 148 cases, written without either codec and shared byte for byte with
-the Rust SDK.
+`shell_r21_selection.tsv`, `shell_r21_allocations.tsv` and
+`shell_r21_openings.tsv` in `src/tests/` hold 166, 148 and 168 cases, written
+without either codec and shared byte for byte with the Rust SDK.
 
 ## Shell revision 20, selection, Limits, scenes and pointer records
 
