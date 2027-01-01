@@ -807,13 +807,21 @@ be taken, while part of one is buffered, or while `SP2D` is to be read. Taking e
 reading files and acknowledging go on. A publication that has not arrived cannot be
 seen, and Session judges such a request by its binding generation.
 
-The session only reads. It refuses every submission and ends on an event of a
-later slice. Input has no code yet, and pixels only the codecs of their frame records.
+`sf_r22_session_request` submits an `AllocationRequest`. The caller names a binding, a
+parent or an allocation, and `src/r22/requests.c` fills in every identity and the request
+id. A new bar, a popout and a change go out at once or are refused as busy. A release may
+queue and waits for no file or event. One popout may be held or asked for on the
+connection. Each `AllocationResult` must answer an unanswered request and repeat what it
+asked for, and status 4 must name a held allocation. Any other result ends the session.
+An image must fit `max_resource_bytes`, which the first Linux host sets to 2 MiB in a
+source of 4 MiB. Each grant makes one read of `SP2D` due.
+`src/tests/shell_r22_requests.tsv` is shared with the Rust SDK.
+
+The session refuses every other submission and ends on an event of a later slice. Input has no code yet, and pixels only the codecs of their frame records.
 
 `src/r22/allocation.c` holds the codecs of `AllocationRequest` and
 `AllocationResult` with `binding_generation`, 176 and 208 bytes with the
-envelope. `src/tests/shell_r22_allocations.tsv` is shared with the Rust SDK. No
-session uses these codecs, so no allocation can be submitted. Each layer has its
+envelope. `src/tests/shell_r22_allocations.tsv` is shared with the Rust SDK. Each layer has its
 own faults:
 
 - The codec refuses a wrong size, a zero binding generation, a nonzero
@@ -828,8 +836,7 @@ The draft settles three points of a request. No wire value changes:
 - Session checks that the request id rises after the grant and before line 1. A
   rising id is used up, whatever is decided then.
 - Operation 2 keeps the allocation id and raises its generation by one. If that
-  cannot rise, the change is refused with Budget. Matching a result to its
-  request waits for the slice that submits requests.
+  cannot rise, the change is refused with Budget.
 
 - Reasons 7, 8 and 12 are the only ones named for status 4. The codec accepts
   any reason up to 12 there, as it does at earlier revisions.

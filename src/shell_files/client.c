@@ -655,6 +655,9 @@ int sophia_sf_client_submit_bytes(struct sophia_sf_client *c, const void *record
             !(sf_session_image_r10(c) &&
               (c->welcome.capabilities & SOPHIA_SF_CAP_DMABUF_IMAGE)))
             return SOPHIA_9P_ARGUMENT;
+#ifdef SOPHIA_OUTPUT_BAR
+    } else if (sf_session_output_bar(c)) { /* sf_r22_bar_candidate takes only a request. */
+#endif
     } else if (!sf_session_candidate_allowed(c, (uint16_t)kind))
         return SOPHIA_9P_ARGUMENT;
     /* tx is idle scratch until armed; a refused record changes no state. */
@@ -666,6 +669,11 @@ int sophia_sf_client_submit_bytes(struct sophia_sf_client *c, const void *record
 #ifdef SOPHIA_TARGET_POINTER
     } else if ((kind == SOPHIA_SFT_COMMIT || kind == SF_R20_POINTER_ACK) && sf_session_pointer(c)) {
         if (sf_r20_session_request(c, c->tx_storage, bytes))
+            return SOPHIA_9P_INVALID;
+#endif
+#ifdef SOPHIA_OUTPUT_BAR
+    } else if (sf_session_output_bar(c)) {
+        if (sf_r22_bar_candidate(c->tx_storage, bytes))
             return SOPHIA_9P_INVALID;
 #endif
     } else if (kind == SOPHIA_SFT_COMMIT && sf_session_panel(c)) {

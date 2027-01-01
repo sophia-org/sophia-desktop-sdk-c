@@ -744,7 +744,217 @@ static void discovery(void)
     rig_close(&r);
 }
 
-/* It reads only, and hears no record of a later slice. */
+/* One request, filled in by the caller's part only. */
+static int ask(struct rig *r, uint16_t operation, uint64_t name, uint64_t *id, uint64_t *ticket)
+{
+    struct sophia_sf_allocation_request v = {.transaction = 70, .operation = operation, .role = 1,
+                                             .edge = 1, .prior_id = name};
+    if (operation != 3) {
+        v.desired_width = 1920;
+        v.desired_height = operation == 1 ? 32 : 48;
+    }
+    return sf_r22_session_request(&r->s, &v, name, id, ticket);
+}
+static int ask_popout(struct rig *r, uint64_t bar, uint64_t *id, uint64_t *ticket)
+{
+    const struct sophia_sf_allocation_request v = {
+        .transaction = 71, .operation = 1, .role = 2, .edge = 1, .parent_id = bar,
+        .parent_presentation_epoch = 5, .anchor_width = 48, .anchor_height = 32,
+        .desired_width = 320, .desired_height = 200};
+    return sf_r22_session_request(&r->s, &v, 0, id, ticket);
+}
+/* The host's answer to a request that it holds, written at the offsets of the layout. */
+static void grant_to(uint8_t *b, const uint8_t *q, unsigned status, unsigned reason, uint64_t alloc,
+                     uint64_t generation)
+{
+    memset(b, 0, 208);
+    peer_put(b, 208, 4);
+    peer_put(b + 4, 1, 2);
+    peer_put(b + 6, 32, 2);
+    memcpy(b + 8, q + 8, 8);
+    memcpy(b + 32, q + 32, 24);      /* transaction and grant */
+    memcpy(b + 32 + 24, q + 72, 8);  /* request id */
+    peer_put(b + 32 + 32, status, 2);
+    peer_put(b + 32 + 34, reason, 2);
+    memcpy(b + 32 + 40, q + 56, 16); /* output */
+    peer_put(b + 32 + 56, alloc, 8);
+    peer_put(b + 32 + 64, generation, 8);
+    memcpy(b + 32 + 168, q + 32 + 136, 8);
+    if (status != 1)
+        return;
+    memcpy(b + 32 + 72, q + 32 + 72, 16);   /* parent */
+    peer_put(b + 32 + 88, 1, 8);
+    memcpy(b + 32 + 104, q + 32 + 112, 8);  /* logical size */
+    memcpy(b + 32 + 120, q + 32 + 112, 8);  /* pixel size */
+    peer_put(b + 32 + 128, 1, 4);
+    peer_put(b + 32 + 132, 1, 4);
+    memcpy(b + 32 + 148, q + 32 + 96, 16);  /* anchor */
+}
+static void answer(struct rig *r, const uint8_t *q, unsigned status, unsigned reason, uint64_t alloc,
+                   uint64_t generation)
+{
+    uint8_t b[208];
+    grant_to(b, q, status, reason, alloc, generation);
+    if (status == 4)
+        peer_put(b + 32 + 24, 0, 8);
+    peer_put(b + 24, ++r->p.sequence, 8);
+    peer_raw(&r->p, b, sizeof b);
+}
+/* Takes the result, and acknowledges all that was heard. */
+static void take(struct rig *r, unsigned status, uint64_t id)
+{
+    const struct sophia_sf_record *e = NULL;
+    unsigned i;
+    for (i = 0; i < 8 && sophia_ss_event(&r->s, &e); i++)
+        rig_step(r);
+    assert(e && e->header.kind == SOPHIA_SF_ALLOCATION_RESULT);
+    assert(e->value.allocation_result.status == status &&
+           e->value.allocation_result.allocation_request_id == id);
+    assert(!sophia_ss_consume(&r->s));
+    rig_ack(r);
+}
+static uint32_t held(struct rig *r) { return sf_r22_session_client(&r->s)->held_count; }
+
+/* Requests and results over the wire. The Rust SDK runs the same sequences. */
+static void requests(void)
+{
+    struct rig r;
+    uint8_t first[176], second[176], limits[ROOM];
+    uint64_t id = 0, ticket = 0;
+    enum sophia_ss_outcome outcome;
+    uint32_t error;
+    unsigned i, submits;
+
+    /* Two bars, granted in reverse order. The first host grants 2 MiB for an image. */
+    assert(row("limits")->size == 360);
+    memcpy(limits, row("limits")->bytes, 360);
+    assert(peer_get(limits + 56, 8) == 4194304);
+    peer_put(limits + 56, 2097152, 8);
+    {
+        struct sophia_ss_config c = asks();
+        admit(&r);
+        r.p.object_data[SOPHIA_SF_LIMITS] = limits;
+        r.p.bindings_shown = 1;
+        assert(!attach(&r, &c));
+        rig_settle(&r);
+        rig_ack(&r);
+    }
+    assert(sf_r22_session_limits(&r.s)->base.base.max_resource_bytes == 2097152);
+    assert(ask(&r, 1, 1, &id, &ticket) == SOPHIA_9P_BUSY);
+    serve(&r, SOPHIA_SF_OUTPUTS, "outputs-5", 0x501);
+    serve(&r, BINDINGS, "bindings-2", 0x902);
+    say(&r, "say-outputs-5");
+    hear(&r, SOPHIA_SF_OUTPUTS, 5, 0x501);
+    assert(!fetch(&r, SOPHIA_SF_OUTPUTS, 5, 0x501));
+    say(&r, "say-bindings-2");
+    hear(&r, BINDINGS, 5, 0x902);
+    assert(!fetch(&r, BINDINGS, 5, 0x902) && asks_for(&r, "12", 0));
+    rig_ack(&r);
+    /* SP2D was read before any grant, and had no row. */
+    assert(r.p.target_reads == 1 && !held(&r));
+    submits = r.p.submits;
+    assert(!ask(&r, 1, 1, &id, &ticket) && id == 1);
+    /* It went out at once, and nothing else goes until its Submitted is acknowledged. */
+    assert(ask(&r, 1, 2, &id, &ticket) == SOPHIA_9P_BUSY && id == 1);
+    rig_run(&r, 8);
+    assert(r.p.submits == submits + 1 && peer_get(r.p.last_submit + 16, 4) == 176);
+    memcpy(first, r.p.staged, 176);
+    assert(peer_get(first + 72, 8) == 1 && peer_get(first + 32 + 136, 8) == 1);
+    assert(!sophia_ss_outcome(&r.s, ticket, &outcome, &error) && outcome == SOPHIA_SS_SUBMITTED);
+    assert(ask(&r, 1, 2, &id, &ticket) == SOPHIA_9P_BUSY);
+    rig_ack(&r);
+    assert(ask(&r, 1, 1, &id, &ticket) == SOPHIA_9P_BUSY); /* asked already */
+    assert(!ask(&r, 1, 2, &id, &ticket) && id == 2);
+    rig_run(&r, 8);
+    memcpy(second, r.p.staged, 176);
+    rig_ack(&r);
+    answer(&r, second, 1, 0, 0x61, 1);
+    answer(&r, first, 1, 0, 0x62, 1);
+    rig_run(&r, 8);
+    /* Each grant makes one read due, and the second event is not decoded yet. */
+    assert(held(&r) == 1 && r.p.target_reads == 2);
+    take(&r, 1, 2);
+    rig_run(&r, 8);
+    assert(held(&r) == 2 && r.p.target_reads == 3);
+    assert(!sf_r22_session_may_change(&r.s, 0x61));
+    take(&r, 1, 1);
+    assert(sf_r22_session_may_change(&r.s, 0x61) && sf_r22_session_may_change(&r.s, 0x62));
+
+    /* A popout holds its bar, and not the other one. */
+    assert(!ask_popout(&r, 0x62, &id, &ticket) && id == 3);
+    rig_run(&r, 8);
+    rig_ack(&r);
+    answer(&r, r.p.staged, 1, 0, 0x63, 1);
+    take(&r, 1, 3);
+    assert(held(&r) == 3 && ask_popout(&r, 0x61, &id, &ticket) == SOPHIA_9P_BUSY);
+    assert(ask(&r, 3, 0x62, &id, &ticket) == SOPHIA_9P_BUSY);
+    assert(!ask(&r, 3, 0x63, &id, &ticket) && id == 4);
+    /* A release may wait in the queue, behind another. */
+    assert(!ask(&r, 3, 0x61, &id, &ticket) && id == 5 && r.s.queued == 1);
+    rig_run(&r, 8);
+    memcpy(first, r.p.staged, 176);
+    rig_ack(&r);
+    rig_run(&r, 8);
+    rig_ack(&r);
+    memcpy(second, r.p.staged, 176);
+    assert(peer_get(first + 72, 8) == 4 && peer_get(second + 72, 8) == 5);
+    i = r.p.target_reads;
+    answer(&r, first, 3, 0, 0x63, 1);
+    take(&r, 3, 4);
+    /* Status 4 crosses the other release, which then gets its rejection. */
+    answer(&r, second, 4, 8, 0x61, 1);
+    take(&r, 4, 0);
+    assert(held(&r) == 1);
+    answer(&r, second, 2, 8, 0, 0);
+    take(&r, 2, 5);
+    rig_run(&r, 4);
+    assert(r.p.target_reads == i && held(&r) == 1); /* an end makes no read due */
+
+    /* An untaken event holds a change, and a release goes out. */
+    peer_published(&r.p, SOPHIA_SF_INDICATORS, 1, 0x401);
+    rig_run(&r, 4);
+    assert(ask(&r, 2, 0x62, &id, &ticket) == SOPHIA_9P_BUSY);
+    submits = r.p.submits;
+    assert(!ask(&r, 3, 0x62, &id, &ticket) && id == 6);
+    rig_run(&r, 8);
+    assert(r.p.submits == submits + 1);
+    rig_close(&r);
+
+    /* A refused submit frees the request, and its id is not used again. */
+    fresh(&r, "say-bindings-1", "bindings-1", 0x901);
+    assert(asks_for(&r, "1", 0));
+    rig_ack(&r);
+    r.p.policy = P_ERROR;
+    r.p.error = 22;
+    r.p.once = 1;
+    assert(!ask(&r, 1, 1, &id, &ticket) && id == 1);
+    rig_run(&r, 12);
+    assert(!sophia_ss_outcome(&r.s, ticket, &outcome, &error) && outcome == SOPHIA_SS_REFUSED &&
+           error == 22);
+    assert(!ask(&r, 1, 1, &id, &ticket) && id == 2);
+    rig_run(&r, 8);
+    rig_ack(&r);
+    answer(&r, r.p.staged, 1, 0, 0x61, 1);
+    take(&r, 1, 2);
+    rig_close(&r);
+
+    /* A result that nobody asked for, after Limits and before. */
+    for (i = 0; i < 2; i++) {
+        struct sophia_ss_config c = asks();
+        admit(&r);
+        r.p.bindings_shown = 1;
+        assert(!attach(&r, &c));
+        for (error = 0; error < 400 && !(i ? r.s.files.negotiated : r.s.files.have_limits); error++)
+            rig_step(&r);
+        assert(!i || !r.s.files.have_limits);
+        answer(&r, first, 1, 0, 0x61, 1);
+        rig_run(&r, 20);
+        assert(sophia_ss_state(&r.s) == SOPHIA_SS_FAILED);
+        rig_close(&r);
+    }
+}
+
+/* Only requests go out, and it hears no record of a later slice. */
 static void reads_only(void)
 {
     struct rig r;
@@ -810,8 +1020,9 @@ int main(void)
     joined();
     joining();
     discovery();
+    requests();
     reads_only();
     older_sessions();
-    puts("revision 22 session: offer, welcome, same facts, pin, reopen, refusals, joined feeds, discovery, older sessions passed");
+    puts("revision 22 session: offer, welcome, same facts, pin, reopen, refusals, joined feeds, discovery, requests, older sessions passed");
     return 0;
 }

@@ -1,11 +1,11 @@
 #ifndef SOPHIA_R22_SESSION_H
 #define SOPHIA_R22_SESSION_H
-/* Private trial of reading output-bindings, built only with OUTPUT_BAR=1. No
- * Sophia host offers draft shell revision 22 yet.
+/* Private trial of a bar on every output, built only with OUTPUT_BAR=1. No Sophia
+ * host offers draft shell revision 22 yet.
  *
  * Open an attached bar session with sf_r22_session_hello. Any other answer than
- * the exact revision 22 welcome ends it. The session only reads: it accepts no
- * submission, and ends on an event of a later slice. Fetch object kind 9 with
+ * the exact revision 22 welcome ends it. It submits allocation requests only,
+ * through sf_r22_session_request, and ends on an event of a later slice. Fetch object kind 9 with
  * sophia_ss_object as for Outputs, for every announcement: the facts generation
  * can repeat, the qid cannot. A file that breaks a rule ends the session. */
 #include "../sophia_shell_session.h"
@@ -28,4 +28,11 @@ const struct sf_r22_client *sf_r22_session_client(const struct sophia_ss *);
  * acknowledging and releasing never wait for this. */
 int sf_r22_session_may_ask(const struct sophia_ss *, uint64_t binding_generation);
 int sf_r22_session_may_change(const struct sophia_ss *, uint64_t allocation_id);
+/* Sends an AllocationRequest. `want` and the binding are those of sf_r22_requests_make.
+ * BUSY means not now, and uses no id. A release may wait in the queue. Anything else goes
+ * out at once or is BUSY, so acknowledge the last Submitted first. The answer is an
+ * AllocationResult with this request id, unless the ticket ends as refused. The session
+ * ends on a result that does not answer what was asked, and reads SP2D after each grant. */
+int sf_r22_session_request(struct sophia_ss *, const struct sophia_sf_allocation_request *want,
+                           uint64_t binding_generation, uint64_t *request_id, uint64_t *ticket);
 #endif

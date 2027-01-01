@@ -31,7 +31,8 @@ int sf_r22_bar_limits(struct sophia_sf_client *c, size_t bytes)
     /* The first Linux host uses the content epoch as its pixel channel. It is known
      * before any SP2D, and no SP2D can change it. */
     if (sf_r22_client_init(&c->r22.client, c->epoch, v.base.base.grant_content_epoch,
-                           v.base.base.grant_content_epoch, &v, 0))
+                           v.base.base.grant_content_epoch, &v, 0) ||
+        sf_r22_requests_init(&c->r22.requests, &v))
         return -1;
     /* An event can wait here since before Limits. One that was taken before is not
      * missed: no file was opened yet, and each later open shows at least its facts. */
@@ -40,10 +41,35 @@ int sf_r22_bar_limits(struct sophia_sf_client *c, size_t bytes)
 
 int sf_r22_bar_heard(struct sophia_sf_client *c, const struct sophia_sf_record *r)
 {
-    return r->header.kind == SOPHIA_SF_OBJECT_PUBLISHED
-               ? sf_r22_client_announced(&c->r22.client, c->event_bytes,
-                                         (size_t)sf_get(c->event_bytes, 4))
-               : 0;
+    const size_t n = (size_t)sf_get(c->event_bytes, 4);
+    const int begun = c->r22.client.sources != 0; /* Limits was read */
+    if (r->header.kind == SOPHIA_SF_OBJECT_PUBLISHED)
+        return begun ? sf_r22_client_announced(&c->r22.client, c->event_bytes, n) : 0;
+    if (r->header.kind != SOPHIA_SF_ALLOCATION_RESULT)
+        return 0;
+    /* Nothing can be asked for before Limits. */
+    if (!begun ||
+        sf_r22_requests_result(&c->r22.requests, &c->r22.client, c->event_bytes, n))
+        return -1;
+    if (r->value.allocation_result.status == 1)
+        c->r22.discovery_due = 1;
+    return 0;
+}
+
+void sf_r22_bar_refused(struct sophia_sf_client *c, uint64_t ticket)
+{
+    const struct sf_r22_requests *q = &c->r22.requests;
+    uint32_t i;
+    for (i = 0; i < q->count && q->tickets[i] != ticket; i++)
+        ;
+    if (i < q->count)
+        sf_r22_requests_refused(&c->r22.requests, q->open[i].base.allocation_request_id);
+}
+
+int sf_r22_bar_candidate(const uint8_t *b, size_t n)
+{
+    struct sf_r22_allocation_request v;
+    return sf_r22_request_decode(b, n, &v);
 }
 
 static int feed(uint16_t kind)
@@ -73,6 +99,15 @@ int sf_r22_bar_event(const uint8_t *b, size_t n, struct sophia_sf_record *r)
 {
     if (sf_get(b + 6, 2) == SOPHIA_SF_OBJECT_PUBLISHED)
         return sf_r22_published_decode(b, n, r);
+    if (sf_get(b + 6, 2) == SOPHIA_SF_ALLOCATION_RESULT) {
+        struct sf_r22_allocation_result v;
+        if (sf_r22_result_decode(b, n, &v))
+            return -1;
+        memset(r, 0, sizeof(*r));
+        r->header = v.header;
+        r->value.allocation_result = v.base;
+        return 0;
+    }
     return sophia_sf_decode(b, n, r) ? -1 : 0;
 }
 
@@ -80,7 +115,8 @@ int sf_r22_bar_event_allowed(const struct sophia_sf_record *r)
 {
     const uint16_t object = r->value.object_published.object_kind;
     if (r->header.kind != SOPHIA_SF_OBJECT_PUBLISHED)
-        return r->header.kind >= SOPHIA_SF_NEGOTIATED && r->header.kind <= SOPHIA_SF_SUBMITTED;
+        return (r->header.kind >= SOPHIA_SF_NEGOTIATED && r->header.kind <= SOPHIA_SF_SUBMITTED) ||
+               r->header.kind == SOPHIA_SF_ALLOCATION_RESULT;
     /* Limits never changes, so no host announces it. */
     return object == SOPHIA_SF_OUTPUTS || object == SOPHIA_SF_INDICATORS ||
            object == SF_R22_OUTPUT_BINDINGS;
@@ -192,4 +228,32 @@ int sf_r22_session_may_ask(const struct sophia_ss *s, uint64_t binding_generatio
 int sf_r22_session_may_change(const struct sophia_ss *s, uint64_t allocation_id)
 {
     return settled(s) && sf_r22_client_may_change(&s->files.r22.client, allocation_id);
+}
+
+int sf_r22_session_request(struct sophia_ss *s, const struct sophia_sf_allocation_request *want,
+                           uint64_t binding_generation, uint64_t *request_id, uint64_t *ticket)
+{
+    struct sf_r22_requests *q;
+    uint8_t b[SF_R22_REQUEST_BYTES];
+    int r;
+    if (!s || !want || !request_id || !ticket)
+        return SOPHIA_9P_ARGUMENT;
+    if (ss_final(s))
+        return ss_status(s);
+    if (!ready(s))
+        return s->state == SOPHIA_SS_READY && sf_session_output_bar(&s->files) ? SOPHIA_9P_BUSY
+                                                                               : SOPHIA_9P_ARGUMENT;
+    /* In a queue a newer publication could overtake it. Only a release may wait there. */
+    if (!ss_room(s, sizeof(b)) ||
+        (want->operation != 3 && (!settled(s) || s->queued || s->flight || s->files.submit_stage)))
+        return SOPHIA_9P_BUSY;
+    q = &s->files.r22.requests;
+    r = sf_r22_requests_make(q, &s->files.r22.client, want, binding_generation, b);
+    if (r)
+        return r == -4 ? SOPHIA_9P_ARGUMENT : SOPHIA_9P_BUSY;
+    (void)ss_admit_encoded(s, b, sizeof(b), ticket); /* there is room */
+    q->tickets[q->count - 1] = *ticket;
+    *request_id = q->last_id;
+    (void)ss_pump(s, 0);
+    return 0;
 }

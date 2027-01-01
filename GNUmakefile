@@ -59,7 +59,7 @@ FILE_TESTS += shell_focused_labels_test
 FILE_TESTS += shell_request_stream_test shell_panel_session_test
 FILE_TESTS += shell_r20_test shell_r20_pointer_test shell_r20_commit_test
 # Draft codecs. Each test includes its source, so no ordinary library contains it.
-FILE_TESTS += shell_r22_bindings_test shell_r22_selection_test shell_r22_allocation_test shell_r22_discovery_test shell_r22_matching_test shell_r22_frame_test shell_r22_loans_test shell_r22_record_test shell_r22_client_test
+FILE_TESTS += shell_r22_bindings_test shell_r22_selection_test shell_r22_allocation_test shell_r22_discovery_test shell_r22_matching_test shell_r22_frame_test shell_r22_loans_test shell_r22_record_test shell_r22_client_test shell_r22_requests_test
 $(BUILD)/shell_r22_bindings_test: src/r22/bindings.c src/r22/bindings.h
 $(BUILD)/shell_r22_selection_test: src/r22/selection.c src/r22/selection.h
 $(BUILD)/shell_r22_allocation_test: src/r22/allocation.c src/r22/allocation.h src/r22/bindings.h
@@ -72,6 +72,8 @@ $(BUILD)/shell_r22_record_test: LDLIBS += src/r22/bindings.c src/r22/discovery.c
 $(BUILD)/shell_r22_record_test: $(wildcard src/r22/*.c src/r22/*.h) src/tests/shell_r22_records.tsv
 $(BUILD)/shell_r22_client_test: LDLIBS += src/r22/allocation.c src/r22/bindings.c src/r22/discovery.c src/r22/matching.c src/r22/record.c src/r22/loans.c
 $(BUILD)/shell_r22_client_test: $(wildcard src/r22/*.c src/r22/*.h) src/tests/shell_r22_joined.tsv src/tests/shell_r22_client.tsv src/tests/shell_r22_identity.tsv src/tests/shell_r22_identity_more.tsv src/tests/shell_r22_held.tsv
+$(BUILD)/shell_r22_requests_test: LDLIBS += src/r22/allocation.c src/r22/bindings.c src/r22/client.c src/r22/discovery.c src/r22/matching.c src/r22/record.c
+$(BUILD)/shell_r22_requests_test: $(wildcard src/r22/*.c src/r22/*.h) src/tests/shell_r22_requests.tsv
 FILE_TESTS += panel_client_test shell_launcher_session_test
 $(BUILD)/panel_client_test: examples/panel/main.c
 FILE_TESTS += shell_workspace_wheel_test
@@ -373,7 +375,7 @@ endif
 # Compile against the installable headers and ordinary libraries.
 PAIR_VECTOR ?= spec/golden/sophia-shell-pull-popout-v1.tsv
 # A trial's client also needs its private headers.
-PAIR_PRIVATE = $(if $(filter 1,$(TARGET_POINTER) $(OUTPUT_BAR)),shell_files/r20.h) $(if $(filter 1,$(OUTPUT_BAR)),$(addprefix r22/,allocation.h bindings.h client.h discovery.h matching.h record.h selection.h))
+PAIR_PRIVATE = $(if $(filter 1,$(TARGET_POINTER) $(OUTPUT_BAR)),shell_files/r20.h) $(if $(filter 1,$(OUTPUT_BAR)),$(addprefix r22/,allocation.h bindings.h client.h discovery.h matching.h record.h requests.h selection.h))
 PAIR_TRIAL = $(foreach h,$(PAIR_PRIVATE),install -d "$$headers/$(dir $(h))" && install -m 644 src/$(h) "$$headers/$(h)" &&)
 .PHONY: check-panel-pair
 check-panel-pair: $(BUILD)/panel-pair-test

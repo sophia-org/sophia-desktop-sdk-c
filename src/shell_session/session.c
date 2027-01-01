@@ -187,8 +187,13 @@ static void track(struct sophia_ss *s)
         return;
     if (stage == SOPHIA_SF_SUBMISSION_CUSTODIED)
         ss_set(s, s->flight_ticket, SOPHIA_SS_SUBMITTED, 0);
-    else
+    else {
         ss_set(s, s->flight_ticket, SOPHIA_SS_REFUSED, s->files.submit_error);
+#ifdef SOPHIA_OUTPUT_BAR
+        if (sf_session_output_bar(&s->files))
+            sf_r22_bar_refused(&s->files, s->flight_ticket);
+#endif
+    }
     s->flight = s->waiting = 0;
     s->retry_delay = 0;
 }
