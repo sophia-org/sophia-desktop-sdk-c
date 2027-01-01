@@ -1066,8 +1066,19 @@ ids follow a move to another output. No session calls this code.
 The [shell draft](../spec/sophia-shell-r21.md) describes named openings
 and keyboard input in a popout. The [admin draft](../spec/sophia-admin-files-v2.md)
 describes requests for a named opening. Their layouts and golden tables
-are included for review. This SDK implements neither draft. It does not
-offer shell revision 21 or issue admin version 2 commands.
+are included for review.
+
+Of the shell draft, this SDK has only a private codec for selection and the
+312-byte Limits object. It covers all sixteen sets of `TARGET_POINTER`,
+`CONTENT_OVERLAY`, `NAMED_OPENINGS` and `POPOUT_KEYS`. Revision 20's codec
+checks the first 296 bytes. The revision's other records have no codec: the
+136-byte `AllocationRequest`, `NamedOpenings`, `Action` of kind 5, `TAKES_KEYS`
+and the key lease. No client here can offer the revision, and no admin
+version 2 command is implemented.
+
+The codec is in `src/r21/`. Only its test contains it; no library does.
+`src/tests/shell_r21_selection.tsv` holds 166 cases, written without either
+codec and shared byte for byte with the Rust SDK.
 
 ## Shell revision 20, selection, Limits, scenes and pointer records
 
