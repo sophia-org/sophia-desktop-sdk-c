@@ -11,7 +11,7 @@ enum {
     SF_R22_OFFER_BYTES = 128,
     SF_R22_REPLY_BYTES = 96, /* SP1Q and SP1R */
     SF_R22_MAX_SOURCES = 3,
-    SF_R22_MAX_IDS = 64 /* as many as max_live_resources may be: ids are used again */
+    SF_R22_MAX_IDS = 4096 /* the most that Limits may grant */
 };
 
 struct sf_r22_rect {
@@ -84,7 +84,8 @@ struct sf_r22_loan_result {
     struct sf_r22_loan loan; /* as it was offered, not as the source is bound now */
 };
 
-/* The granted numbers, from Limits. Returns 0 or -4. */
+/* The granted numbers, from Limits. Returns 0 or -4. Each id counts once, when it is
+ * first accepted. Live pictures and open loans count together against max_live. */
 int sf_r22_loans_init(struct sf_r22_loans *, uint64_t connection_epoch, uint64_t content_epoch,
                       uint64_t channel, uint32_t sources, uint32_t max_ids, uint32_t max_live);
 /* May the source of `row` be painted for this resource now? `match` is what

@@ -879,6 +879,9 @@ records are in `src/tests/shell_r22_loan_records.tsv` and the scripted loans in
   offer uses the next generation. A refused write uses none, but its loan number
   is not used again.
 - After `ESTALE` the same allocation generation is not offered again.
+- `max_resource_ids` counts each id once, when Session first accepts it.
+  `max_live_resources` counts live pictures and open loans together. A refused
+  write counts for neither.
 - One `SP1O` write waits for its reply at a time. Every offer is for the whole
   image, and so is every `SP1Q`.
 - Any reply that does not fit changes nothing and must end the connection.

@@ -132,14 +132,15 @@ int sf_r22_loans_init(struct sf_r22_loans *l, uint64_t connection_epoch, uint64_
                       uint64_t channel, uint32_t sources, uint32_t max_ids, uint32_t max_live)
 {
     if (!l || !connection_epoch || !content_epoch || !channel || !sources ||
-        sources > SF_R22_MAX_SOURCES || !max_live || max_ids < max_live)
+        sources > SF_R22_MAX_SOURCES || !max_live || max_ids < max_live ||
+        max_ids > SF_R22_MAX_IDS)
         return -4;
     memset(l, 0, sizeof(*l));
     l->connection_epoch = connection_epoch;
     l->content_epoch = content_epoch;
     l->channel = channel;
     l->sources = sources;
-    l->max_ids = max_ids < SF_R22_MAX_IDS ? max_ids : SF_R22_MAX_IDS;
+    l->max_ids = max_ids;
     l->max_live = max_live;
     return 0;
 }

@@ -5,7 +5,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-enum { RECORDS = 99, RECORD_ACCEPTS = 29, STEPS = 317, CASES = 59 };
+enum { RECORDS = 99, RECORD_ACCEPTS = 29, STEPS = 353, CASES = 61 };
 
 static size_t hex(const char *s, uint8_t *b, size_t room)
 {
@@ -276,7 +276,7 @@ static void start(struct sf_r22_loans *l, const char *args, char *result, size_t
 static void step(struct sf_r22_loans *l, const char *action, const char *args, uint64_t *sequence,
                  char *result, size_t room)
 {
-    struct sf_r22_loans before = *l;
+    static struct sf_r22_loans before;
     struct sf_r22_loan_result r, clean;
     uint8_t b[96];
     uint64_t number, id, gen, bytes;
@@ -284,6 +284,14 @@ static void step(struct sf_r22_loans *l, const char *action, const char *args, u
     unsigned code, reason;
     size_t n;
     char word[16];
+    before = *l;
+    if (!strcmp(action, "limits")) {
+        uint32_t ids, live;
+        assert(sscanf(args, "%" SCNu32 " %" SCNu32, &ids, &live) == 2);
+        assert(!sf_r22_loans_init(l, EPOCH, GRANT, CHANNEL, 2, ids, live));
+        snprintf(result, room, "ok");
+        return;
+    }
     if (!strcmp(action, "start")) {
         start(l, args, result, room);
         if (!strcmp(result, "refused"))
@@ -365,7 +373,7 @@ static void cases(void)
         if (strcmp(last, f[0])) {
             assert(strlen(f[0]) < sizeof last);
             strcpy(last, f[0]);
-            assert(!sf_r22_loans_init(&l, EPOCH, GRANT, CHANNEL, 2, 64, 8));
+            assert(!sf_r22_loans_init(&l, EPOCH, GRANT, CHANNEL, 2, 64, 64));
             count++;
             at = faulted = 0;
             sequence = 9;
@@ -394,7 +402,7 @@ static void foreign(void)
         {2, 8}, {2, 16}, {2, 24}, {3, 8}, {3, 16}, {3, 40}, {3, 48}};
     const struct sf_r22_target row = {21, 1, 5, 7, 64, 2, 11, 1, SF_R22_BAR};
     const uint32_t area[4] = {0, 0, 64, 2};
-    struct sf_r22_loans l, before;
+    static struct sf_r22_loans l, before;
     struct sf_r22_loan_result r;
     uint8_t out[SF_R22_OFFER_BYTES], b[4][96];
     size_t n[4];
@@ -430,6 +438,8 @@ static void limits(void)
     assert(sf_r22_loans_init(&l, EPOCH, GRANT, CHANNEL, 0, 8, 8) == -4);
     assert(sf_r22_loans_init(&l, EPOCH, GRANT, CHANNEL, 4, 8, 8) == -4);
     assert(sf_r22_loans_init(&l, EPOCH, GRANT, CHANNEL, 3, 1, 2) == -4);
+    assert(sf_r22_loans_init(&l, EPOCH, GRANT, CHANNEL, 3, 4097, 2) == -4);
+    assert(!sf_r22_loans_init(&l, EPOCH, GRANT, CHANNEL, 3, 4096, 2));
     /* Two live pictures at most, from three ids. */
     assert(!sf_r22_loans_init(&l, EPOCH, GRANT, CHANNEL, 3, 3, 2));
     for (id = 101; id < 103; id++) {
