@@ -368,8 +368,9 @@ endif
 
 # Compile against the installable headers and ordinary libraries.
 PAIR_VECTOR ?= spec/golden/sophia-shell-pull-popout-v1.tsv
-# The trial's client also needs its private header.
-PAIR_TRIAL = $(if $(filter 1,$(TARGET_POINTER)),install -d "$$headers/shell_files" && install -m 644 src/shell_files/r20.h "$$headers/shell_files/" &&)
+# A trial's client also needs its private headers.
+PAIR_PRIVATE = $(if $(filter 1,$(TARGET_POINTER) $(OUTPUT_BAR)),shell_files/r20.h) $(if $(filter 1,$(OUTPUT_BAR)),r22/bindings.h r22/selection.h)
+PAIR_TRIAL = $(foreach h,$(PAIR_PRIVATE),install -d "$$headers/$(dir $(h))" && install -m 644 src/$(h) "$$headers/$(h)" &&)
 .PHONY: check-panel-pair
 check-panel-pair: $(BUILD)/panel-pair-test
 	$< $(PAIR_VECTOR)
