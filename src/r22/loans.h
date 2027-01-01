@@ -5,7 +5,7 @@
  * neither binding nor source, so they are matched by loan number. Pure state: no
  * I/O, and no session calls it yet. Private like selection.h. */
 #include "../sophia_shell_files.h"
-#include "matching.h"
+#include "record.h"
 
 enum {
     SF_R22_OFFER_BYTES = 128,
@@ -88,17 +88,16 @@ struct sf_r22_loan_result {
  * first accepted. Live pictures and open loans count together against max_live. */
 int sf_r22_loans_init(struct sf_r22_loans *, uint64_t connection_epoch, uint64_t content_epoch,
                       uint64_t channel, uint32_t sources, uint32_t max_ids, uint32_t max_live);
-/* May the source of `row` be painted for this resource now? `match` is what
- * sf_r22_match says of the row. Returns 1 or 0. Ask before painting: a 0 can mean
+/* May the source of row `at` be painted for this resource now? The record must be
+ * judged and accepted as a whole. Returns 1 or 0. Ask before painting: a 0 can mean
  * that Session may still read the source. */
-int sf_r22_loans_ready(const struct sf_r22_loans *, const struct sf_r22_target *row,
-                       enum sf_r22_row match, uint64_t id, uint64_t generation);
+int sf_r22_loans_ready(const struct sf_r22_loans *, const struct sf_r22_record *, uint32_t at,
+                       uint64_t id, uint64_t generation);
 /* Writes the SP1O to send, always for the whole image, and lends the source. Returns
  * 0, or -1 and changes nothing. One write at a time: the draft does not say that
  * two on the one fid keep their order. */
-int sf_r22_loans_start(struct sf_r22_loans *, const struct sf_r22_target *row,
-                       enum sf_r22_row match, uint64_t id, uint64_t generation,
-                       uint8_t out[SF_R22_OFFER_BYTES]);
+int sf_r22_loans_start(struct sf_r22_loans *, const struct sf_r22_record *, uint32_t at,
+                       uint64_t id, uint64_t generation, uint8_t out[SF_R22_OFFER_BYTES]);
 /* The two below return 0, or -1 and change nothing: then the connection must end.
  * After any other write error the connection must end too. */
 int sf_r22_loans_written(struct sf_r22_loans *, uint64_t number, enum sf_r22_loan_written);

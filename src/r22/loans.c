@@ -145,14 +145,21 @@ int sf_r22_loans_init(struct sf_r22_loans *l, uint64_t connection_epoch, uint64_
     return 0;
 }
 
-int sf_r22_loans_ready(const struct sf_r22_loans *l, const struct sf_r22_target *row,
-                       enum sf_r22_row match, uint64_t id, uint64_t generation)
+int sf_r22_loans_ready(const struct sf_r22_loans *l, const struct sf_r22_record *r, uint32_t at,
+                       uint64_t id, uint64_t generation)
 {
+    const struct sf_r22_target *row;
     const struct sf_r22_picture *known = NULL;
     uint64_t highest = 0;
     uint32_t i, used = 0;
-    if (!l || !row || match != SF_R22_ROW_HELD || row->role != SF_R22_BAR || !row->source ||
-        row->source > l->sources || l->writing || l->last_number == UINT64_MAX || !id ||
+    /* Only an accepted record has a usable row. */
+    if (!l || !r || at >= r->discovery.count || !(r->usable >> at & 1) ||
+        r->sources != l->sources || r->discovery.connection_epoch != l->connection_epoch ||
+        r->discovery.content_epoch != l->content_epoch || r->discovery.channel != l->channel)
+        return 0;
+    row = &r->discovery.rows[at];
+    if (row->role != SF_R22_BAR || !row->source || row->source > l->sources ||
+        l->writing || l->last_number == UINT64_MAX || !id ||
         l->slots[row->source - 1].phase != SF_R22_LOAN_FREE || !fits(row->width, row->height))
         return 0;
     if (l->slots[row->source - 1].stale_id == row->allocation_id &&
@@ -181,15 +188,16 @@ int sf_r22_loans_ready(const struct sf_r22_loans *l, const struct sf_r22_target 
            generation == known->loan.resource_generation + 1;
 }
 
-int sf_r22_loans_start(struct sf_r22_loans *l, const struct sf_r22_target *row,
-                       enum sf_r22_row match, uint64_t id, uint64_t generation,
-                       uint8_t out[SF_R22_OFFER_BYTES])
+int sf_r22_loans_start(struct sf_r22_loans *l, const struct sf_r22_record *r, uint32_t at,
+                       uint64_t id, uint64_t generation, uint8_t out[SF_R22_OFFER_BYTES])
 {
+    const struct sf_r22_target *row;
     struct sf_r22_offer v;
     struct sf_r22_loan loan;
     size_t n;
-    if (!out || !sf_r22_loans_ready(l, row, match, id, generation))
+    if (!out || !sf_r22_loans_ready(l, r, at, id, generation))
         return -1;
+    row = &r->discovery.rows[at];
     loan = (struct sf_r22_loan){l->last_number + 1, id, generation, *row};
     v = (struct sf_r22_offer){l->connection_epoch, l->content_epoch, l->channel, loan,
                               {0, 0, (uint32_t)row->width, (uint32_t)row->height}};

@@ -240,6 +240,21 @@ static enum sf_r22_row match_of(const char *s)
     return (enum sf_r22_row)i;
 }
 
+/* A record of this one row, as sf_r22_record_judge leaves it. shell_r22_record_test.c
+ * shows how a record gets there. */
+static const struct sf_r22_record *judged(const struct sf_r22_target *row, enum sf_r22_row match,
+                                          uint32_t sources)
+{
+    static struct sf_r22_record r;
+    memset(&r, 0, sizeof r);
+    r.verdict = match == SF_R22_ROW_MISMATCH ? SF_R22_RECORD_CONTRADICTS : SF_R22_RECORD_ACCEPTED;
+    r.sources = sources;
+    r.discovery = (struct sf_r22_discovery){EPOCH, GRANT, CHANNEL, 1, {*row}};
+    r.match.rows[0] = match;
+    r.usable = match == SF_R22_ROW_HELD;
+    return &r;
+}
+
 static void start(struct sf_r22_loans *l, const char *args, char *result, size_t room)
 {
     char role[16], match[16];
@@ -258,7 +273,7 @@ static void start(struct sf_r22_loans *l, const char *args, char *result, size_t
                                                            : SF_R22_OVERLAY};
     memset(out, 0xa5, sizeof out);
     memcpy(clean, out, sizeof out);
-    if (sf_r22_loans_start(l, &row, match_of(match), v[7], v[8], out)) {
+    if (sf_r22_loans_start(l, judged(&row, match_of(match), l->sources), 0, v[7], v[8], out)) {
         assert(!memcmp(out, clean, sizeof out));
         snprintf(result, room, "refused");
         return;
@@ -412,7 +427,7 @@ static void foreign(void)
     n[2] = release(b[2], 11, 1, 101, 1, 0);
     n[3] = released(b[3], 12, 1, 101, 1, 0);
     assert(!sf_r22_loans_init(&l, EPOCH, GRANT, CHANNEL, 1, 1, 1));
-    assert(!sf_r22_loans_start(&l, &row, SF_R22_ROW_HELD, 101, 1, out));
+    assert(!sf_r22_loans_start(&l, judged(&row, SF_R22_ROW_HELD, l.sources), 0, 101, 1, out));
     for (i = 0; i < 4; i++) {
         before = l;
         for (j = 0; j < sizeof t / sizeof *t; j++) {
@@ -443,7 +458,7 @@ static void limits(void)
     /* Two live pictures at most, from three ids. */
     assert(!sf_r22_loans_init(&l, EPOCH, GRANT, CHANNEL, 3, 3, 2));
     for (id = 101; id < 103; id++) {
-        assert(!sf_r22_loans_start(&l, &row, SF_R22_ROW_HELD, id, 1, out));
+        assert(!sf_r22_loans_start(&l, judged(&row, SF_R22_ROW_HELD, l.sources), 0, id, 1, out));
         assert(!sf_r22_loans_written(&l, l.last_number, SF_R22_WRITTEN_OK));
         assert(!sf_r22_loans_event(&l, b, request(b, seq, l.last_number, id, 1, area, 512), seq, &r));
         seq++;
@@ -452,37 +467,37 @@ static void limits(void)
         assert(!sf_r22_loans_event(&l, b, release(b, seq, l.last_number, id, 1, 0), seq, &r));
         seq++;
     }
-    assert(!sf_r22_loans_ready(&l, &row, SF_R22_ROW_HELD, 103, 1));
+    assert(!sf_r22_loans_ready(&l, judged(&row, SF_R22_ROW_HELD, l.sources), 0, 103, 1));
     assert(!sf_r22_loans_event(&l, b, released(b, seq, 1, 101, 1, 0), seq, &r));
     seq++;
-    assert(sf_r22_loans_ready(&l, &row, SF_R22_ROW_HELD, 103, 1));
+    assert(sf_r22_loans_ready(&l, judged(&row, SF_R22_ROW_HELD, l.sources), 0, 103, 1));
     /* An open loan counts as well, here on another source. */
     row.source = 2;
     row.binding_generation = 12;
-    assert(!sf_r22_loans_start(&l, &row, SF_R22_ROW_HELD, 103, 1, out));
+    assert(!sf_r22_loans_start(&l, judged(&row, SF_R22_ROW_HELD, l.sources), 0, 103, 1, out));
     assert(!sf_r22_loans_written(&l, l.last_number, SF_R22_WRITTEN_OK));
     row.source = 3;
     row.binding_generation = 11;
-    assert(!sf_r22_loans_ready(&l, &row, SF_R22_ROW_HELD, 101, 2));
+    assert(!sf_r22_loans_ready(&l, judged(&row, SF_R22_ROW_HELD, l.sources), 0, 101, 2));
     assert(!sf_r22_loans_event(&l, b, released(b, seq, 2, 102, 1, 0), seq, &r));
-    assert(sf_r22_loans_ready(&l, &row, SF_R22_ROW_HELD, 101, 2));
+    assert(sf_r22_loans_ready(&l, judged(&row, SF_R22_ROW_HELD, l.sources), 0, 101, 2));
     /* A fourth id is too many, and so is a fourth source. */
-    assert(!sf_r22_loans_ready(&l, &row, SF_R22_ROW_HELD, 104, 1));
+    assert(!sf_r22_loans_ready(&l, judged(&row, SF_R22_ROW_HELD, l.sources), 0, 104, 1));
     row.source = 4;
-    assert(!sf_r22_loans_ready(&l, &row, SF_R22_ROW_HELD, 101, 2));
+    assert(!sf_r22_loans_ready(&l, judged(&row, SF_R22_ROW_HELD, l.sources), 0, 101, 2));
     row.source = 0;
-    assert(!sf_r22_loans_ready(&l, &row, SF_R22_ROW_HELD, 101, 2));
+    assert(!sf_r22_loans_ready(&l, judged(&row, SF_R22_ROW_HELD, l.sources), 0, 101, 2));
     row.source = 3;
     /* More than 4 MiB, and numbers at their end. */
     row.width = 1024;
     row.height = 1025;
-    assert(!sf_r22_loans_ready(&l, &row, SF_R22_ROW_HELD, 101, 2));
+    assert(!sf_r22_loans_ready(&l, judged(&row, SF_R22_ROW_HELD, l.sources), 0, 101, 2));
     row.height = 1024;
-    assert(sf_r22_loans_ready(&l, &row, SF_R22_ROW_HELD, 101, 2));
+    assert(sf_r22_loans_ready(&l, judged(&row, SF_R22_ROW_HELD, l.sources), 0, 101, 2));
     l.last_number = UINT64_MAX;
-    assert(!sf_r22_loans_ready(&l, &row, SF_R22_ROW_HELD, 101, 2));
+    assert(!sf_r22_loans_ready(&l, judged(&row, SF_R22_ROW_HELD, l.sources), 0, 101, 2));
     l.last_number = UINT64_MAX - 1;
-    assert(!sf_r22_loans_start(&l, &row, SF_R22_ROW_HELD, 101, 2, out));
+    assert(!sf_r22_loans_start(&l, judged(&row, SF_R22_ROW_HELD, l.sources), 0, 101, 2, out));
     assert(sf_get(out + 32, 8) == UINT64_MAX);
 }
 

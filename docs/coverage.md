@@ -840,9 +840,27 @@ mismatch. Only a held row may be used. Three reports stand beside the rows:
 - Bound bindings that have no bar yet, which is no mismatch
 
 `src/tests/shell_r22_matching.tsv` is shared with the Rust SDK. The draft does
-not say what a client does after a mismatch, or with a held grant that has no
-row. It does not say how to treat a source above `max_bar_sources` on a binding
-that the client has not read. No session calls the check, so nothing acts on it.
+not say what a client does with a held grant that has no row.
+
+`src/r22/record.c` accepts or refuses one `SP2D` record as a whole, and only an
+accepted record gives rows to use. It keeps what the matching said of each row.
+`src/tests/shell_r22_records.tsv` is shared with the Rust SDK.
+
+- A record that does not decode, is of another connection, grant or channel, has
+  one mismatched row of any role, or names a source above `max_bar_sources` is
+  refused. Its good rows cannot be used either. A newer row with such a source
+  counts too.
+- Newer, ungranted, stale and retiring rows come from reads at different times.
+  They refuse nothing and cannot be used. Held rows beside them can.
+- The caller judges the record again after each new `Outputs`, `OutputBindings`,
+  grant and end. A refused record stays refused. Another read replaces it, and a
+  read that fails leaves nothing of the record before.
+- A pixel loan starts only from a row of a judged record, for the same connection
+  and number of sources. A refusal uses no loan number and no resource id.
+
+The draft does not say whether a client reads again or ends the connection after
+a refusal, or what it does when `Outputs` and `OutputBindings` contradict each
+other under the same facts. Nothing here decides either, and no session calls it.
 
 `src/r22/frame.c` holds the codecs of `FrameStreamOpen`, `FrameStreamClose`,
 `FrameStreamOpened`, `FrameStreamClosed`, `FrameCommit` and `FrameOutcome`. Their
