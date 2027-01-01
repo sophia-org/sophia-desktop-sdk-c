@@ -758,6 +758,18 @@ headers and ordinary libraries with the golden records and a socket pair.
 [Ownership and test limits](../src/st1/README.md#private-bar-and-popout-control)
 describe what still needs a live Session.
 
+## Shell revision 22 draft, output bindings only
+
+Draft only. The [shell draft](../spec/sophia-shell-r22.md) gives one bar
+connection a bar on every output. A private codec in `src/r22/` reads and
+writes its `OutputBindings` object, kind 9. Only its test builds it. The
+libraries do not contain it, and no client can select revision 22.
+
+`src/tests/shell_r22_bindings.tsv` holds whole files, written from the layout
+without the codec. Each row names the golden row it comes from, or `-`.
+Negotiation, Limits, `ObjectPublished` of kind 9, reading the
+`output-bindings` file, allocation and discovery have no code yet.
+
 ## Shell revision 21 and admin version 2 drafts
 
 The [shell draft](../spec/sophia-shell-r21.md) describes named openings
