@@ -60,6 +60,13 @@ int sf_session_event_parse(struct sophia_sf_client *c)
                 return SOPHIA_9P_INVALID;
         } else
 #endif
+#ifdef SOPHIA_OUTPUT_BAR
+        if (c->profile == SOPHIA_SF_BAR &&
+            (v->selected_revision == SF_R22_REVISION || sf_r22_bar_offer(&c->offer))) {
+            if (!sf_r22_bar_offer(&c->offer) || sf_r22_reply(&c->offer, v))
+                return SOPHIA_9P_INVALID;
+        } else
+#endif
         if (c->profile == SOPHIA_SF_BAR &&
             (v->selected_revision == 19 || c->offer.required_capabilities == SOPHIA_PANEL_REQUIRED)) {
             if (v->selected_revision != 19 || v->capabilities != SOPHIA_PANEL_WELCOME ||

@@ -43,6 +43,13 @@ struct sophia_sf_status {
 #ifdef SOPHIA_TARGET_POINTER
 #include "shell_files/r20.h"
 #endif
+#ifdef SOPHIA_OUTPUT_BAR
+#include "r22/bindings.h"
+#include "r22/selection.h"
+#define SOPHIA_SF_OBJECT_KINDS SF_R22_OUTPUT_BINDINGS
+#else
+#define SOPHIA_SF_OBJECT_KINDS SOPHIA_SF_FOCUSED_LABELS
+#endif
 struct sophia_ss_panel;
 struct sophia_sf_client {
     struct sophia_ss_image *control_image;
@@ -126,6 +133,13 @@ struct sophia_sf_client {
         struct sf_r20_pointer pointer;
         uint8_t current, answering;
     } r20;
+#endif
+#ifdef SOPHIA_OUTPUT_BAR
+    struct {
+        struct sf_r22_limits limits;
+        struct sf_r22_bindings bindings; /* the last file read */
+        uint64_t qid;                    /* its qid, 0 before the first */
+    } r22;
 #endif
 };
 /* wire must be fresh and exclusively owned by this client until disposal.

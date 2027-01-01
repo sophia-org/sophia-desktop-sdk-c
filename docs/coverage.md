@@ -763,8 +763,9 @@ describe what still needs a live Session.
 Draft only. The [shell draft](../spec/sophia-shell-r22.md) gives one bar
 connection a bar on every output. Two private codecs in `src/r22/` cover the
 offer, the answer and the 360-byte Limits file, and the `OutputBindings`
-object, kind 9. Only their tests build them. The libraries do not contain
-them, and no client can select revision 22.
+object, kind 9. Only their tests and the private `OUTPUT_BAR=1` build contain
+them. The ordinary libraries do not, and no ordinary client can select revision
+22.
 
 Selection covers the first Linux host's two choices: the base, alone or with
 `TARGET_POINTER`. Limits accepts one to three sources, and exactly one panel
@@ -775,8 +776,20 @@ the Rust SDK and written without either codec.
 
 `src/tests/shell_r22_bindings.tsv` holds whole files, written from the layout
 without the codec. Each row names the golden row it comes from, or `-`.
-Attaching at revision 22, `ObjectPublished` of kind 9, reading the
-`output-bindings` file, allocation and discovery have no code yet.
+
+`make OUTPUT_BAR=1 check-output-bar` builds a private session that attaches at
+revision 22 without extensions, accepts `ObjectPublished` of kind 9 and reads
+`output-bindings`. It tells publications apart by qid, because the facts
+generation can repeat, and requires a higher `bindings_revision` for each new
+qid. A file with a broken layout, another connection or content epoch, other
+facts than announced or an old revision ends the session. Bindings newer than
+the caller's `Outputs` are delivered; the caller waits until the two agree.
+`src/tests/shell_r22_objects.tsv` holds the shared records. The test host is
+scripted: no Sophia host offers revision 22 yet. This build cannot be installed
+and cannot be joined with `TARGET_POINTER=1`.
+
+The session only reads. It refuses every submission and ends on an event of a
+later slice. Allocation, discovery, pixels and input have no code yet.
 
 ## Shell revision 21 and admin version 2 drafts
 

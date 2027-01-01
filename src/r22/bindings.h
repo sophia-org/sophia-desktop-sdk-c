@@ -1,8 +1,9 @@
 #ifndef SOPHIA_R22_BINDINGS_H
 #define SOPHIA_R22_BINDINGS_H
 /* Draft shell revision 22: the OutputBindings object only. Layout from Sophia's
- * draft in spec/sophia-shell-r22.kdl. Private: only its test builds this, the
- * libraries do not contain it, and no client offers the revision. */
+ * draft in spec/sophia-shell-r22.kdl. Private: only its
+ * test and the OUTPUT_BAR=1 trial build this; the ordinary libraries do not
+ * contain it, and no ordinary client offers the revision. */
 #include <stddef.h>
 #include <stdint.h>
 

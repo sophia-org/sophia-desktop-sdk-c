@@ -2,8 +2,9 @@
 #define SOPHIA_R22_SELECTION_H
 /* Draft shell revision 22: selection and Limits (spec/sophia-shell-r22.md).
  * Only the two selections of the first Linux host: the base, alone or with
- * TARGET_POINTER. Private: only its test builds this, the libraries do not
- * contain it, and no client offers the revision. */
+ * TARGET_POINTER. Private: only its
+ * test and the OUTPUT_BAR=1 trial build this; the ordinary libraries do not
+ * contain it, and no ordinary client offers the revision. */
 #include "../shell_files/r20.h"
 
 #define SF_R22_REVISION 22u
