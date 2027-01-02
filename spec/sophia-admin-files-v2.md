@@ -1,8 +1,8 @@
 # Admin files, version 2
 
-**Draft. No host serves this version and no client implements it.**
-[Version 1](sophia-admin-files.md) is unchanged, byte for byte, and stays the
-only served grammar until this draft is accepted.
+**Draft.** [Version 1](sophia-admin-files.md) remains unchanged, byte for
+byte. Clients discover version 2 by looking for the `v2` directory in the
+host root. A host can serve version 1 alone.
 
 Version 2 adds one command owner, `component`, so that a caller with the
 control grant can ask a running shell component for a

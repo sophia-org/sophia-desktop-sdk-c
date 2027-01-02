@@ -1,5 +1,13 @@
 # Extraction and contract provenance
 
+## Admin version 2 draft header, 2027-01-02
+
+Signed Sophia commit `bedb1d701e9d738910c8321ef2b847d55075ffb7` supplies
+`spec/sophia-admin-files-v2.md`, byte for byte from `docs/`. Only its header
+changed: it now says how clients find the version. The layout and the golden
+table are those of the import below. `spec/SHA256SUMS` has the new digest.
+Publish this import only after Sophia publishes that commit.
+
 ## Shell revision 22 draft, 2027-01-01
 
 Signed Sophia commit `1e7fe349670c12a28b9e29634cead2ecc2989d7c` supplies the
