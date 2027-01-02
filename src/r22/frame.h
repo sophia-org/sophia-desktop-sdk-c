@@ -6,7 +6,7 @@
  *
  * `facts_generation` is 0 in every record here, in and out, and encoding refuses
  * any other value: the generation of Outputs cannot be sent as a binding. */
-#include "../shell_files/r20.h"
+#include "../r21/commit.h"
 
 /* FrameStreamOpen, Close, Opened and Closed, and FrameOutcome. FrameRefused names
  * no binding and keeps the older codec. Each returns 0, -1 for a value the
@@ -18,11 +18,11 @@ int sf_r22_frame_encode(void *dst, size_t capacity, const struct sophia_sft_reco
 int sf_r22_frame_decode(const void *src, size_t bytes, struct sophia_sft_record *,
                         uint64_t *binding_generation);
 /* FrameCommit of one binding's bar, or of its bar and popout. Otherwise as
- * sf_r20_commit_encode and sf_r20_commit_decode, with their results. */
-int sf_r22_commit_encode(void *dst, size_t capacity, const struct sf_r20_limits *,
+ * sf_r21_commit_encode and sf_r21_commit_decode, with their results. */
+int sf_r22_commit_encode(void *dst, size_t capacity, const struct sf_r21_limits *,
                          const struct sophia_sft_record *, uint64_t binding_generation,
                          const struct sf_r20_target *targets, size_t count, size_t *written);
-int sf_r22_commit_decode(const void *src, size_t bytes, const struct sf_r20_limits *,
+int sf_r22_commit_decode(const void *src, size_t bytes, const struct sf_r21_limits *,
                          struct sophia_sft_record *, uint64_t *binding_generation,
                          struct sf_r20_target *targets, size_t *count);
 #endif

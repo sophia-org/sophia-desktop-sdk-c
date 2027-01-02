@@ -37,7 +37,7 @@ struct sf_r22_stream {
     uint64_t ticket, close_ticket;        /* for the session */
 };
 struct sf_r22_streams {
-    struct sf_r20_limits limits;
+    struct sf_r21_limits limits;
     uint64_t last_stream, last_candidate, last_transaction;
     struct sf_r22_stream of[SF_R22_MAX_SOURCES]; /* by source */
     struct sophia_sf_allocation_result sites[SF_R22_MAX_TARGETS]; /* the last grants */

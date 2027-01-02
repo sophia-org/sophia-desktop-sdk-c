@@ -767,12 +767,14 @@ object, kind 9. Only their tests and the private `OUTPUT_BAR=1` build contain
 them. The ordinary libraries do not, and no ordinary client can select revision
 22.
 
-Selection covers the first Linux host's two choices: the base, alone or with
-`TARGET_POINTER`. Limits accepts one to three sources, and exactly one panel
-per output. Its envelope and body must name the same connection. An overlay, named
-openings and popout keys cannot be offered, and their Limits fields must be 0.
-`src/tests/shell_r22_selection.tsv` holds the cases, shared byte for byte with
-the Rust SDK and written without either codec.
+The codecs cover the base with any of `TARGET_POINTER`, `NAMED_OPENINGS` and
+`POPOUT_KEYS`. The session below still offers only the first. An overlay cannot be
+offered, and its Limits fields must be 0. Limits accepts one to three sources, and
+exactly one panel per output. Its envelope and body must name the same connection. The
+codec in `src/r21/` checks the first 312 bytes.
+`src/tests/shell_r22_selection.tsv` holds the cases of the first Linux host, and
+`src/tests/shell_r22_extensions.tsv` 301 cases for the three extensions. Both are
+shared byte for byte with the Rust SDK and written without either codec.
 
 `src/tests/shell_r22_bindings.tsv` holds whole files, written from the layout
 without the codec. Each row names the golden row it comes from, or `-`.
@@ -919,8 +921,9 @@ If Session cancels the frame that takes a popout away, as at a lock, the bar tri
 envelope. `src/tests/shell_r22_allocations.tsv` is shared with the Rust SDK. Each layer has its
 own faults:
 
-- The codec refuses a wrong size, a zero binding generation, a nonzero
-  `opening_event_id`, role 4 and everything the older layout refuses.
+- The codec refuses a wrong size, a zero binding generation, role 4 and everything the
+  older layout refuses. A nonzero `opening_event_id` needs both `NAMED_OPENINGS` and
+  `POPOUT_KEYS`, and a new popout.
 - A foreign grant and a generation that was never issued decode. Session judges
   them, with the grant first. The test holds this SDK's reading of the draft's
   six lines.
@@ -1025,7 +1028,8 @@ layouts do not change. The field named `facts_generation` now carries the bindin
 generation, which the codecs take and return on its own. In the record that field
 stays 0, and encoding refuses any other value, so the generation of `Outputs`
 cannot be sent by mistake. `src/tests/shell_r22_frames.tsv` is shared with the
-Rust SDK.
+Rust SDK. A commit may have `TAKES_KEYS` under the rules of revision 21, whose rows run
+here too.
 
 - A zero binding is refused. A retired generation and one that was never issued
   decode, because Session judges them. The test holds this SDK's reading of that.
@@ -1095,7 +1099,8 @@ rest of the commit.
 The overlay's part of a commit has no codec yet. No client here can offer the
 revision, and no admin version 2 command is implemented.
 
-The codecs are in `src/r21/`. Only their tests contain them; no library does.
+The codecs are in `src/r21/`. Revision 22 uses them, so the `OUTPUT_BAR=1` build
+contains them, and no ordinary library does.
 `shell_r21_selection.tsv`, `shell_r21_allocations.tsv`,
 `shell_r21_openings.tsv`, `shell_r21_action_acks.tsv`,
 `shell_r21_key_leases.tsv` and `shell_r21_commits.tsv` in `src/tests/` hold

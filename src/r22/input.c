@@ -5,8 +5,8 @@
 void sf_r22_input_init(struct sf_r22_input *in, const struct sf_r22_limits *v)
 {
     memset(in, 0, sizeof(*in));
-    in->limits = v->base;
-    sf_r20_pointer_start(&in->state, &v->base);
+    in->limits = v->base.base;
+    sf_r20_pointer_start(&in->state, &v->base.base);
 }
 
 static int pointer(uint16_t kind)

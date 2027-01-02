@@ -16,10 +16,10 @@ static unsigned wrong, replaced;
 static struct sf_r22_limits granted(uint32_t sources, int overlays)
 {
     struct sf_r22_limits v = {.max_bar_sources = (uint16_t)sources};
-    v.base.base.max_allocations_total = 16;
-    v.base.base.max_allocations_per_output = 4;
-    v.base.base.max_popouts_per_output = 3;
-    v.base.max_overlays = (uint32_t)overlays;
+    v.base.base.base.max_allocations_total = 16;
+    v.base.base.base.max_allocations_per_output = 4;
+    v.base.base.base.max_popouts_per_output = 3;
+    v.base.base.max_overlays = (uint32_t)overlays;
     return v;
 }
 
@@ -408,11 +408,11 @@ static void step(char **f)
         (void)sf_r22_client_discovery(&c, b, n);
     } else if (!strcmp(f[2], "negotiated")) {
         struct sf_r22_limits limits = granted((uint32_t)number(&s), 0);
-        limits.base.base.max_allocations_total = (uint32_t)number(&s);
-        limits.base.base.max_allocations_per_output = (uint32_t)number(&s);
-        limits.base.base.max_popouts_per_output = (uint32_t)number(&s);
+        limits.base.base.base.max_allocations_total = (uint32_t)number(&s);
+        limits.base.base.base.max_allocations_per_output = (uint32_t)number(&s);
+        limits.base.base.base.max_popouts_per_output = (uint32_t)number(&s);
         v = number(&s);
-        limits.base.max_overlays = (uint32_t)v;
+        limits.base.base.max_overlays = (uint32_t)v;
         assert(!sf_r22_client_init(&c, EPOCH, GRANT, CHANNEL, &limits, v ? SF_R20_OVERLAY : 0));
     } else if (!strcmp(f[2], "allocated")) {
         (void)sf_r22_client_result(&c, b, n, !strcmp(s, "popout")    ? SF_R22_POPOUT
@@ -512,10 +512,10 @@ static void arguments(void)
     assert(!sf_r22_client_init(&c, 1, 1, 0, &v, 0)); /* the channel is not known yet */
     assert(sf_r22_client_init(&c, 1, 1, 1, NULL, 0) == -4);
     assert(start(&c, 0, 0) == -4 && start(&c, 4, 0) == -4);
-    v.base.base.max_allocations_total = 0;
+    v.base.base.base.max_allocations_total = 0;
     assert(sf_r22_client_init(&c, 1, 1, 1, &v, 0) == -4);
     v = granted(1, 0);
-    v.base.base.max_allocations_per_output = 0;
+    v.base.base.base.max_allocations_per_output = 0;
     assert(sf_r22_client_init(&c, 1, 1, 1, &v, 0) == -4);
     bar(&c);
     before = c;
@@ -639,7 +639,7 @@ static void alone(void)
         t.allocation_id = 22;
         t.role = SF_R22_OVERLAY;
         for (k = 0; k < 4; k++) {
-            v.base.max_overlays = k & 1;
+            v.base.base.max_overlays = k & 1;
             assert(!sf_r22_client_init(&c, EPOCH, GRANT, CHANNEL, &v, k & 2 ? SF_R20_OVERLAY : 0));
             first = c;
             assert(grant(&c, &held) == 0 && grant(&c, &t) == (k == 3 ? 0 : -1));

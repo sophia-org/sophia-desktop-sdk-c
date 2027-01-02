@@ -857,7 +857,7 @@ static void open_ready(struct rig *r)
     rig_settle(r);
     rig_ack(r);
     r->p.revision = SOPHIA_SFT_REVISION; /* Submitted names frame records too */
-    assert(sf_r22_session_limits(&r->s)->base.base.max_resource_bytes == 2097152);
+    assert(sf_r22_session_limits(&r->s)->base.base.base.max_resource_bytes == 2097152);
 }
 static void open_two(struct rig *r)
 {
@@ -1685,7 +1685,7 @@ static void input(void)
     for (i = 0; i < 2; i++) { /* the same at both masks */
         extensions = i ? SF_R20_POINTER : 0;
         show_two(&r);
-        assert(sf_r22_session_limits(&r.s)->base.hover_granted == i);
+        assert(sf_r22_session_limits(&r.s)->base.base.hover_granted == i);
         /* One bar repaints twice for two clicks, and the other waits after SP1Q. */
         action(&r, 1, 1, 1, 1);
         assert(!sf_r22_pixels_answer(&px, 1, 1, &ticket));

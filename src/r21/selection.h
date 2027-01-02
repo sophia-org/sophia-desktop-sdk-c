@@ -1,8 +1,8 @@
 #ifndef SOPHIA_R21_SELECTION_H
 #define SOPHIA_R21_SELECTION_H
 /* Draft shell revision 21: selection and Limits (spec/sophia-shell-r21.md).
- * Private: only its test builds this, so no library contains it, and no client
- * offers the revision. */
+ * Private: only the tests and the OUTPUT_BAR=1 trial of revision 22 build this, so no
+ * ordinary library contains it, and no client offers the revision. */
 #include "../shell_files/r20.h"
 
 #define SF_R21_REVISION 21u

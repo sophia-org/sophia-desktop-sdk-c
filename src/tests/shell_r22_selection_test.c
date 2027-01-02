@@ -107,21 +107,68 @@ static void table(uint8_t *plain, uint8_t *pointer)
     assert(offers == 25 && replies == 12 && limits == 49 && accepted == 7);
 }
 
+/* NAMED_OPENINGS and POPOUT_KEYS, with and without the pointer. The requests in this table
+ * belong to shell_r22_allocation_test.c. */
+static void extensions(uint8_t *keys)
+{
+    FILE *f = fopen("src/tests/shell_r22_extensions.tsv", "r");
+    static char line[1024];
+    char name[64], result[64];
+    unsigned offers = 0, replies = 0, limits = 0, accepted = 0;
+    assert(f);
+    while (fgets(line, sizeof(line), f)) {
+        unsigned lo, hi, published;
+        unsigned long long a, c;
+        int used = 0;
+        if (line[0] == '#' || !strncmp(line, "request", 7))
+            continue;
+        if (sscanf(line, "offer %63s %u %u %llx %llx %63s", name, &lo, &hi, &a, &c, result) == 6) {
+            offers++;
+            offer_row(&(struct sophia_sf_negotiate){(uint16_t)lo, (uint16_t)hi, a}, c, result);
+        } else if (sscanf(line, "reply %63s %llx %u %llx %u %63s", name, &a, &lo, &c, &published,
+                          result) == 6) {
+            struct sophia_sf_negotiate offer;
+            struct sophia_sf_negotiated reply = {(uint16_t)lo, 7, c, 16, 128, 16,
+                                                 (uint16_t)published};
+            replies++;
+            assert(!sf_r22_offer(a & ~SF_R22_BASE, &offer) && offer.required_capabilities == a);
+            assert(!strcmp(result, "accept") || !strcmp(result, "close"));
+            assert(sf_r22_reply(&offer, &reply) == (strcmp(result, "accept") ? -1 : 0));
+        } else {
+            uint8_t b[ROOM];
+            size_t n;
+            assert(sscanf(line, "limits %63s %llx %63s %n", name, &a, result, &used) == 3 && used);
+            limits++;
+            n = unhex(line + used, b);
+            accepted += (unsigned)limits_row(name, b, n, a, result);
+            if (!strcmp(name, "granted-openings-keys"))
+                memcpy(keys, b, SIZE);
+        }
+    }
+    fclose(f);
+    assert(offers == 88 && replies == 48 && limits == 51 && accepted == 20);
+}
+
 /* Values named by hand, so that two swapped fields cannot cancel out. */
-static void fields(const uint8_t *pointer)
+static void fields(const uint8_t *pointer, const uint8_t *keys)
 {
     struct sf_r22_limits v;
     assert(!sf_r22_limits_decode(pointer, SIZE, SF_R20_POINTER, &v));
-    assert(v.base.header.epoch == 7 && v.base.base.grant_connection_epoch == 7 &&
-           v.base.base.grant_content_epoch == 8 && v.base.base.limits_generation == 9);
-    assert(v.base.hover_granted && v.base.press_granted && v.base.drag_granted &&
-           v.base.drag_axis_steps == 256 && v.base.drag_max_rate_millihz == 60000);
-    assert(!v.base.max_overlays && v.max_bar_sources == 2);
+    assert(v.base.base.header.epoch == 7 && v.base.base.base.grant_connection_epoch == 7 &&
+           v.base.base.base.grant_content_epoch == 8 && v.base.base.base.limits_generation == 9);
+    assert(v.base.base.hover_granted && v.base.base.press_granted && v.base.base.drag_granted &&
+           v.base.base.drag_axis_steps == 256 && v.base.base.drag_max_rate_millihz == 60000);
+    assert(!v.base.base.max_overlays && v.max_bar_sources == 2);
+    assert(!v.base.max_named_openings && !v.base.keys_granted);
+    assert(!sf_r22_limits_decode(keys, SIZE, SF_R21_OPENINGS | SF_R21_KEYS, &v));
+    assert(v.base.max_named_openings == 8 && v.base.keys_granted == 1 &&
+           v.base.opening_claim_ms == 2000 && v.base.opening_list_interval_ms == 1000 &&
+           v.max_bar_sources == 2);
 }
 
 static void refusals(const uint8_t *plain, const uint8_t *pointer)
 {
-    const uint64_t others[] = {UINT64_C(1) << 31, UINT64_C(1) << 32, UINT64_C(1) << 33,
+    const uint64_t others[] = {UINT64_C(1) << 29, UINT64_C(1) << 31, UINT64_C(1) << 34,
                                UINT64_C(1) << 35, SF_R22_BASE};
     struct sophia_sf_negotiate offer = {1, 2, 3};
     struct sophia_sf_negotiated reply = {22, 7, SF_R22_BASE | 2, 16, 128, 16, 1};
@@ -158,15 +205,15 @@ static void refusals(const uint8_t *plain, const uint8_t *pointer)
     } while (0)
     REFUSED(v.max_bar_sources = 0);
     REFUSED(v.max_bar_sources = 4);
-    REFUSED(v.base.max_overlays = 1; v.base.max_overlay_extent_px = 1024;
-            v.base.max_overlay_bytes = 1048576; v.base.overlay_lifetime_ms = 5000);
-    REFUSED(v.base.drag_granted = 0);
-    REFUSED(v.base.base.max_candidate_targets = 129);
-    REFUSED(v.base.base.max_popout_extent_px = 2049);
-    REFUSED(v.base.base.max_panels_per_output = 0);
-    REFUSED(v.base.base.max_panels_per_output = 2);
-    REFUSED(v.base.header.epoch = 0);
-    REFUSED(v.base.header.epoch = 6);
+    REFUSED(v.base.base.max_overlays = 1; v.base.base.max_overlay_extent_px = 1024;
+            v.base.base.max_overlay_bytes = 1048576; v.base.base.overlay_lifetime_ms = 5000);
+    REFUSED(v.base.base.drag_granted = 0);
+    REFUSED(v.base.base.base.max_candidate_targets = 129);
+    REFUSED(v.base.base.base.max_popout_extent_px = 2049);
+    REFUSED(v.base.base.base.max_panels_per_output = 0);
+    REFUSED(v.base.base.base.max_panels_per_output = 2);
+    REFUSED(v.base.base.header.epoch = 0);
+    REFUSED(v.base.base.header.epoch = 6);
 #undef REFUSED
 
     /* Every length but the right one, with and without a matching length field. */
@@ -200,9 +247,10 @@ static void refusals(const uint8_t *plain, const uint8_t *pointer)
 
 int main(void)
 {
-    uint8_t plain[SIZE], pointer[SIZE];
+    uint8_t plain[SIZE], pointer[SIZE], keys[SIZE];
     table(plain, pointer);
-    fields(pointer);
+    extensions(keys);
+    fields(pointer, keys);
     refusals(plain, pointer);
     return 0;
 }

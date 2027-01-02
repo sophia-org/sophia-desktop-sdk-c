@@ -2,6 +2,7 @@
  * connection. */
 #include "../r22/allocation.c"
 #include "../r22/bindings.h"
+#include "../r22/selection.h"
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -61,7 +62,7 @@ static void table(const char *file, unsigned rows, unsigned accepts)
     for (at = 0; (n = fixture(file, NULL, NULL, at, b, name, &request, &accept)); at++) {
         memset(&v, 0xa5, sizeof v);
         before = v;
-        if ((request ? sf_r22_request_decode(b, n, &v.q) : sf_r22_result_decode(b, n, &v.r)) !=
+        if ((request ? sf_r22_request_decode(b, n, 0, &v.q) : sf_r22_result_decode(b, n, &v.r)) !=
             (accept ? 0 : -1)) {
             fprintf(stderr, "%s %s\n", request ? "request" : "result", name);
             abort();
@@ -73,15 +74,15 @@ static void table(const char *file, unsigned rows, unsigned accepts)
         accepted++;
         memset(again, 0xa5, sizeof again);
         m = 77;
-        assert((request ? sf_r22_request_encode(again, n - 1, &v.q, &m)
+        assert((request ? sf_r22_request_encode(again, n - 1, 0, &v.q, &m)
                         : sf_r22_result_encode(again, n - 1, &v.r, &m)) == -4);
         assert(m == 77 && again[0] == 0xa5);
-        assert(!(request ? sf_r22_request_encode(again, n, &v.q, &m)
+        assert(!(request ? sf_r22_request_encode(again, n, 0, &v.q, &m)
                          : sf_r22_result_encode(again, n, &v.r, &m)));
         /* The accepted invalidations carry geometry that means nothing. */
         assert(m == n && !memcmp(again, b, n) && again[n] == 0xa5);
         for (i = 0; i < n; i++)
-            assert((request ? sf_r22_request_decode(b, i, &before.q)
+            assert((request ? sf_r22_request_decode(b, i, 0, &before.q)
                             : sf_r22_result_decode(b, i, &before.r)) == -1);
         /* Neither record changes size at an earlier revision. */
         {
@@ -91,10 +92,61 @@ static void table(const char *file, unsigned rows, unsigned accepts)
         }
         *(request ? &v.q.binding_generation : &v.r.binding_generation) = 0;
         m = 77;
-        assert((request ? sf_r22_request_encode(again, n, &v.q, &m)
+        assert((request ? sf_r22_request_encode(again, n, 0, &v.q, &m)
                         : sf_r22_result_encode(again, n, &v.r, &m)) == -1 && m == 77);
     }
     assert(at == rows && accepted == accepts);
+}
+
+/* Requests that may claim an opening, with the extensions of each row. */
+static void openings(void)
+{
+    const uint64_t both = SF_R21_OPENINGS | SF_R21_KEYS, fewer[] = {0, SF_R21_OPENINGS, SF_R21_KEYS};
+    FILE *f = fopen("src/tests/shell_r22_extensions.tsv", "r");
+    static char line[1024];
+    unsigned rows = 0, accepted = 0, claims = 0;
+    assert(f);
+    while (fgets(line, sizeof line, f)) {
+        struct sf_r22_allocation_request v, before;
+        uint8_t b[ROOM], again[ROOM];
+        char name[64], result[8];
+        unsigned long long extensions;
+        size_t n, m = 77, i;
+        int used, accept;
+        if (sscanf(line, "request %63s %llx %7s %n", name, &extensions, result, &used) != 3)
+            continue;
+        rows++;
+        n = unhex(line + used, b);
+        accept = !strcmp(result, "accept");
+        assert(accept || !strcmp(result, "refuse"));
+        memset(&v, 0xa5, sizeof v);
+        before = v;
+        if (sf_r22_request_decode(b, n, extensions, &v) != (accept ? 0 : -1)) {
+            fprintf(stderr, "request %s\n", name);
+            abort();
+        }
+        if (!accept) {
+            assert(!memcmp(&v, &before, sizeof v));
+            continue;
+        }
+        accepted++;
+        assert(v.binding_generation == 11);
+        assert(!sf_r22_request_encode(again, n, extensions, &v, &m) && m == n &&
+               !memcmp(again, b, n));
+        /* No overlay, whatever else is selected. */
+        assert(sf_r22_request_decode(b, n, extensions | SF_R20_OVERLAY, &before) == -4);
+        assert(sf_r22_request_encode(again, n, extensions | SF_R20_OVERLAY, &v, &m) == -4);
+        claims += v.opening_event_id != 0;
+        for (i = 0; v.opening_event_id && i < 3; i++) {
+            assert((extensions & both) == both);
+            assert(sf_r22_request_decode(b, n, fewer[i], &before) == -1);
+            assert(sf_r22_request_encode(again, n, fewer[i], &v, &m) == -1);
+        }
+        v.binding_generation = 0;
+        assert(sf_r22_request_encode(again, n, extensions, &v, &m) == -1);
+    }
+    fclose(f);
+    assert(rows == 114 && accepted == 28 && claims == 5);
 }
 
 static struct sf_r22_allocation_request request(const char *name)
@@ -104,7 +156,7 @@ static struct sf_r22_allocation_request request(const char *name)
     char found[64];
     int is, accept;
     size_t n = fixture(OWN, "request", name, 0, b, found, &is, &accept);
-    assert(n && !sf_r22_request_decode(b, n, &v));
+    assert(n && !sf_r22_request_decode(b, n, 0, &v));
     return v;
 }
 static struct sf_r22_allocation_result result(const char *name)
@@ -132,8 +184,8 @@ static void fields(void)
            r.base.allocation_generation == 0x62 && r.base.scale_generation == 0x71 &&
            r.base.logical_y == -7 && r.base.pixel_width == 3840 && r.base.margin_left == 4 &&
            r.binding_generation == 0x41);
-    assert(sf_r22_request_encode(NULL, 999, &q, &(size_t){0}) == -4);
-    assert(sf_r22_request_decode(NULL, 176, &q) == -4 && sf_r22_result_decode(NULL, 208, &r) == -4);
+    assert(sf_r22_request_encode(NULL, 999, 0, &q, &(size_t){0}) == -4);
+    assert(sf_r22_request_decode(NULL, 176, 0, &q) == -4 && sf_r22_result_decode(NULL, 208, &r) == -4);
 }
 
 /* How this test reads the draft's table. Session judges a request, not a client,
@@ -249,6 +301,7 @@ int main(void)
 {
     table(OWN, 145, 24);
     table(SHARED, 114, 24);
+    openings();
     fields();
     judge();
     puts("revision 22 allocation: bytes and judgement passed");

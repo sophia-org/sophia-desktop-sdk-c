@@ -24,16 +24,16 @@ int sf_r22_bar_limits(struct sophia_sf_client *c, size_t bytes)
     if (sf_r22_limits_decode(c->object_storage, bytes, extensions, &v))
         return -1;
     memset(&c->object, 0, sizeof(c->object));
-    c->object.header = v.base.header;
-    c->object.value.limits = v.base.base;
+    c->object.header = v.base.base.header;
+    c->object.value.limits = v.base.base.base;
     /* The object is immutable for the connection. */
     if (c->have_limits)
         return 0;
     c->r22.limits = v;
     /* The first Linux host uses the content epoch as its pixel channel. It is known
      * before any SP2D, and no SP2D can change it. */
-    if (sf_r22_client_init(&c->r22.client, c->epoch, v.base.base.grant_content_epoch,
-                           v.base.base.grant_content_epoch, &v, extensions) ||
+    if (sf_r22_client_init(&c->r22.client, c->epoch, v.base.base.base.grant_content_epoch,
+                           v.base.base.base.grant_content_epoch, &v, extensions) ||
         sf_r22_requests_init(&c->r22.requests, &v))
         return -1;
     /* An event can wait here since before Limits. One that was taken before is not
@@ -94,7 +94,7 @@ int sf_r22_bar_candidate(const uint8_t *b, size_t n)
     if ((kind >= SOPHIA_SFT_OPEN && kind <= SOPHIA_SFT_COMMIT) ||
         kind == SOPHIA_SF_RESOURCE_RETIRE || kind == SOPHIA_SF_INDICATOR_ACTIVATE || ack(kind))
         return 0;
-    return sf_r22_request_decode(b, n, &v);
+    return sf_r22_request_decode(b, n, 0, &v);
 }
 
 static int feed(uint16_t kind)
@@ -127,7 +127,7 @@ int sf_r22_bar_event(const struct sophia_sf_client *c, const uint8_t *b, size_t 
     /* sf_r22_pixels_input judges it. The caller gets an Action whole and the header of a
      * pointer record. */
     if (kind == SOPHIA_SF_ACTION)
-        return c->have_limits ? sf_r20_action_decode(b, n, &c->r22.limits.base, r) : -1;
+        return c->have_limits ? sf_r20_action_decode(b, n, &c->r22.limits.base.base, r) : -1;
     if (sf_r22_input_kind(kind)) {
         struct sf_r20_pointer v;
         if (sf_r20_pointer_decode(b, n, &v))

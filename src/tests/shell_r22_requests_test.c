@@ -21,7 +21,7 @@ static size_t unhex(const char *s, uint8_t *b)
 static void begin(struct sf_r22_client *c, struct sf_r22_requests *r, const long long *a)
 {
     struct sf_r22_limits v = {.max_bar_sources = 2};
-    struct sophia_sf_limits *b = &v.base.base;
+    struct sophia_sf_limits *b = &v.base.base.base;
     b->max_allocations_total = 16;
     b->max_allocations_per_output = 4;
     b->max_pending_allocation_requests = (uint32_t)a[0];
@@ -126,7 +126,7 @@ int main(void)
     struct sophia_sf_allocation_request v = {0};
     struct sf_r22_limits limits = {0};
     uint8_t b[SF_R22_REQUEST_BYTES];
-    limits.base.base.max_pending_allocation_requests = SF_R22_MAX_REQUESTS + 1;
+    limits.base.base.base.max_pending_allocation_requests = SF_R22_MAX_REQUESTS + 1;
     assert(sf_r22_requests_init(&r, &limits) == -4 && sf_r22_requests_init(&r, NULL) == -4);
     assert(sf_r22_requests_make(&r, &c, NULL, 1, b) == -4);
     assert(sf_r22_requests_make(NULL, &c, &v, 1, b) == -4);

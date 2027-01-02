@@ -61,9 +61,9 @@ int sophia_ob_get_limits(const struct sophia_ss *s, struct sophia_ob_limits *out
     const struct sf_r22_limits *v = sf_r22_session_limits(s);
     if (!v || !out)
         return 0;
-    *out = (struct sophia_ob_limits){v->max_bar_sources,   v->base.hover_granted,
-                                     v->base.press_granted, v->base.drag_granted,
-                                     v->base.drag_axis_steps, v->base.drag_max_rate_millihz};
+    *out = (struct sophia_ob_limits){v->max_bar_sources,   v->base.base.hover_granted,
+                                     v->base.base.press_granted, v->base.base.drag_granted,
+                                     v->base.base.drag_axis_steps, v->base.base.drag_max_rate_millihz};
     return 1;
 }
 

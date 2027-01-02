@@ -20,9 +20,9 @@ int sf_r22_pixels_attach(struct sophia_ss *s, struct sf_r22_pixels *p, uint8_t *
         return SOPHIA_9P_ARGUMENT;
     memset(p, 0, sizeof(*p));
     if (count != v->max_bar_sources ||
-        sf_r22_loans_init(&p->loans, s->files.epoch, v->base.base.grant_content_epoch,
-                          s->files.r22.client.channel, count, v->base.base.max_resource_ids,
-                          v->base.base.max_live_resources))
+        sf_r22_loans_init(&p->loans, s->files.epoch, v->base.base.base.grant_content_epoch,
+                          s->files.r22.client.channel, count, v->base.base.base.max_resource_ids,
+                          v->base.base.base.max_live_resources))
         return s->files.terminal = SOPHIA_9P_INVALID;
     p->loans.names = NAMES;
     sf_r22_streams_init(&p->streams, v);

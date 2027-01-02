@@ -7,7 +7,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-enum { H = SOPHIA_SF_HEADER_BYTES, ROOM = SOPHIA_SFT_MAX_BYTES, ROWS = 187, ACCEPTS = 61 };
+enum { H = SOPHIA_SF_HEADER_BYTES, ROOM = SOPHIA_SFT_MAX_BYTES, ROWS = 187, ACCEPTS = 61, ROWS_KEYS = 77, ACCEPTS_KEYS = 15 };
 
 struct frame {
     struct sophia_sft_record r;
@@ -15,7 +15,7 @@ struct frame {
     struct sf_r20_target targets[SF_R20_MAX_TARGETS];
     size_t count;
 };
-static struct sf_r20_limits limits;
+static struct sf_r21_limits limits;
 
 static int commit(const uint8_t *b, size_t n)
 {
@@ -164,10 +164,10 @@ static void fields(void)
     assert(sf_r22_frame_decode(a, n, &f.r, &f.binding) == -1 && m == 77);
     /* More targets than were granted is not a malformed record. */
     n = load("commit-target", a, &f);
-    limits.base.max_candidate_targets = 0;
+    limits.base.base.max_candidate_targets = 0;
     assert(decode(a, n, &g) == SF_R20_OVER_LIMITS);
     assert(encode(b, ROOM, &f, 11, &m) == SF_R20_OVER_LIMITS && m == 77);
-    limits.base.max_candidate_targets = 128;
+    limits.base.base.max_candidate_targets = 128;
     assert(sf_r22_frame_decode(NULL, 104, &g.r, &g.binding) == -4);
     assert(sf_r22_frame_decode(a, n, &g.r, NULL) == -4);
     assert(sf_r22_frame_encode(b, ROOM, NULL, 11, &m) == -4);
@@ -213,12 +213,56 @@ static void owner(void)
     }
 }
 
+/* The rows of revision 21 hold here too: their facts generation, 5, is then the binding. */
+static void takes_keys(void)
+{
+    static char line[2 * ROOM + 256];
+    static uint8_t b[ROOM], again[ROOM];
+    static struct frame f;
+    FILE *file = fopen("src/tests/shell_r21_commits.tsv", "r");
+    unsigned rows = 0, accepted = 0;
+    assert(file);
+    while (fgets(line, sizeof line, file)) {
+        char name[64], grants[8], result[8];
+        unsigned most, v;
+        size_t n = 0, m;
+        int used, expected, status;
+        const char *s;
+        if (sscanf(line, "commit %63s %*s %7s %u %7s %n", name, grants, &most, result, &used) != 4)
+            continue;
+        rows++;
+        for (s = line + used; sscanf(s, "%2x", &v) == 1; s += 2) {
+            assert(n < ROOM);
+            b[n++] = (uint8_t)v;
+        }
+        memset(&limits, 0, sizeof limits);
+        limits.base.base.max_candidate_targets = most;
+        limits.base.hover_granted = strchr(grants, 'h') != NULL;
+        limits.base.press_granted = strchr(grants, 'p') != NULL;
+        limits.base.drag_granted = strchr(grants, 'd') != NULL;
+        limits.keys_granted = strchr(grants, 'k') != NULL;
+        expected = !strcmp(result, "accept") ? 0 : !strcmp(result, "limits") ? SF_R20_OVER_LIMITS : -1;
+        status = decode(b, n, &f);
+        if (status != expected) {
+            fprintf(stderr, "commit %s %d\n", name, status);
+            abort();
+        }
+        if (status)
+            continue;
+        accepted++;
+        assert(f.binding == 5 && !encode(again, n, &f, 5, &m) && m == n && !memcmp(again, b, n));
+    }
+    fclose(file);
+    assert(rows == ROWS_KEYS && accepted == ACCEPTS_KEYS);
+}
+
 int main(void)
 {
-    limits.base.max_candidate_targets = 128;
+    limits.base.base.max_candidate_targets = 128;
     table();
     fields();
     owner();
+    takes_keys();
     puts("revision 22 frames: bytes, separation and judgement passed");
     return 0;
 }

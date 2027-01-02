@@ -32,7 +32,7 @@ $(error Give the experimental output bar SDK a PREFIX or DESTDIR of its own)
 endif
 endif
 CPPFLAGS += -Isrc/output_bar -DSOPHIA_OUTPUT_BAR
-FILES += $(sort $(wildcard src/r22/*.c src/output_bar/*.c))
+FILES += $(sort $(wildcard src/r21/*.c src/r22/*.c src/output_bar/*.c))
 endif
 objects = $(patsubst %.c,$(BUILD)/%.o,$(1))
 LIBRARIES = $(BUILD)/libsophia-9p.a $(BUILD)/libsophia-desktop.a
@@ -75,20 +75,23 @@ $(BUILD)/shell_r21_openings_test: src/r21/openings.c src/r21/openings.h src/r21/
 $(BUILD)/shell_r21_allocation_test: src/r21/allocation.c src/r21/allocation.h src/r21/selection.h src/shell_files/r20.h src/tests/shell_r21_allocations.tsv
 $(BUILD)/shell_r21_selection_test: src/r21/selection.c src/r21/selection.h src/shell_files/r20.h src/tests/shell_r21_selection.tsv
 $(BUILD)/shell_r22_bindings_test: src/r22/bindings.c src/r22/bindings.h
-$(BUILD)/shell_r22_selection_test: src/r22/selection.c src/r22/selection.h
-$(BUILD)/shell_r22_allocation_test: src/r22/allocation.c src/r22/allocation.h src/r22/bindings.h
+$(BUILD)/shell_r22_selection_test: LINKED = src/r21/selection.c
+$(BUILD)/shell_r22_selection_test: src/r21/selection.c src/r21/selection.h src/tests/shell_r22_selection.tsv src/tests/shell_r22_extensions.tsv src/r22/selection.c src/r22/selection.h
+$(BUILD)/shell_r22_allocation_test: LINKED = src/r21/allocation.c
+$(BUILD)/shell_r22_allocation_test: src/r21/allocation.c src/r21/allocation.h src/tests/shell_r22_allocations.tsv src/tests/shell_r22_extensions.tsv src/r22/allocation.c src/r22/allocation.h src/r22/bindings.h
 $(BUILD)/shell_r22_discovery_test: src/r22/discovery.c src/r22/discovery.h
-$(BUILD)/shell_r22_frame_test: src/r22/frame.c src/r22/frame.h src/r22/bindings.h src/tests/shell_r22_frames.tsv
+$(BUILD)/shell_r22_frame_test: LINKED = src/r21/commit.c
+$(BUILD)/shell_r22_frame_test: src/r21/commit.c src/r21/commit.h src/tests/shell_r21_commits.tsv src/r22/frame.c src/r22/frame.h src/r22/bindings.h src/tests/shell_r22_frames.tsv
 $(BUILD)/shell_r22_matching_test: LINKED = src/r22/bindings.c src/r22/discovery.c
 $(BUILD)/shell_r22_matching_test: src/r22/matching.c src/r22/matching.h src/r22/bindings.c src/r22/bindings.h src/r22/discovery.c src/r22/discovery.h src/tests/shell_r22_matching.tsv
 $(BUILD)/shell_r22_loans_test: src/r22/loans.c src/r22/loans.h src/r22/record.h src/r22/matching.h src/r22/selection.h src/tests/shell_r22_loan_records.tsv src/tests/shell_r22_loans.tsv src/tests/shell_r22_names.tsv
 $(BUILD)/shell_r22_record_test: LINKED = src/r22/bindings.c src/r22/discovery.c src/r22/matching.c src/r22/loans.c
 $(BUILD)/shell_r22_record_test: $(wildcard src/r22/*.c src/r22/*.h) src/tests/shell_r22_records.tsv
-$(BUILD)/shell_r22_client_test: LINKED = src/r22/allocation.c src/r22/bindings.c src/r22/discovery.c src/r22/matching.c src/r22/record.c src/r22/loans.c
+$(BUILD)/shell_r22_client_test: LINKED = $(wildcard src/r21/*.c) src/r22/allocation.c src/r22/bindings.c src/r22/discovery.c src/r22/matching.c src/r22/record.c src/r22/loans.c
 $(BUILD)/shell_r22_client_test: $(wildcard src/r22/*.c src/r22/*.h) src/tests/shell_r22_joined.tsv src/tests/shell_r22_client.tsv src/tests/shell_r22_identity.tsv src/tests/shell_r22_identity_more.tsv src/tests/shell_r22_held.tsv
-$(BUILD)/shell_r22_requests_test: LINKED = src/r22/allocation.c src/r22/bindings.c src/r22/client.c src/r22/discovery.c src/r22/matching.c src/r22/record.c
+$(BUILD)/shell_r22_requests_test: LINKED = $(wildcard src/r21/*.c) src/r22/allocation.c src/r22/bindings.c src/r22/client.c src/r22/discovery.c src/r22/matching.c src/r22/record.c
 $(BUILD)/shell_r22_requests_test: $(wildcard src/r22/*.c src/r22/*.h) src/tests/shell_r22_requests.tsv
-$(BUILD)/shell_r22_streams_test: LINKED = src/r22/allocation.c src/r22/bindings.c src/r22/client.c src/r22/discovery.c src/r22/frame.c src/r22/loans.c src/r22/matching.c src/r22/record.c src/r22/requests.c
+$(BUILD)/shell_r22_streams_test: LINKED = $(wildcard src/r21/*.c) src/r22/allocation.c src/r22/bindings.c src/r22/client.c src/r22/discovery.c src/r22/frame.c src/r22/loans.c src/r22/matching.c src/r22/record.c src/r22/requests.c
 $(BUILD)/shell_r22_streams_test: $(wildcard src/r22/*.c src/r22/*.h) src/tests/shell_r22_streams.tsv src/tests/shell_r22_input.tsv
 FILE_TESTS += panel_client_test shell_launcher_session_test
 $(BUILD)/panel_client_test: examples/panel/main.c
@@ -245,7 +248,7 @@ install-files: own-stage
 install: install-output-bar
 install-output-bar: install-files
 	sed 's|^#ifdef SOPHIA_OUTPUT_BAR$$|#if 1 /* built with OUTPUT_BAR=1 */|' src/sophia_shell_files_client.h > "$(DESTDIR)$(INCLUDEDIR)/sophia_shell_files_client.h"
-	install -d "$(DESTDIR)$(INCLUDEDIR)/r22" "$(DESTDIR)$(INCLUDEDIR)/shell_files"
+	install -d "$(DESTDIR)$(INCLUDEDIR)/r21" "$(DESTDIR)$(INCLUDEDIR)/r22" "$(DESTDIR)$(INCLUDEDIR)/shell_files"
 	$(foreach h,$(PAIR_PRIVATE),install -m 644 src/$(h) "$(DESTDIR)$(INCLUDEDIR)/$(h)" &&) true
 	install -m 644 src/output_bar/sophia_shell_output_bar.h "$(DESTDIR)$(INCLUDEDIR)/"
 endif
@@ -439,7 +442,7 @@ endif
 # Compile against the installable headers and ordinary libraries.
 PAIR_VECTOR ?= spec/golden/sophia-shell-pull-popout-v1.tsv
 # A trial's client also needs its private headers.
-PAIR_PRIVATE = $(if $(filter 1,$(TARGET_POINTER) $(OUTPUT_BAR)),shell_files/r20.h) $(if $(filter 1,$(OUTPUT_BAR)),$(addprefix r22/,allocation.h bindings.h client.h discovery.h matching.h record.h requests.h selection.h))
+PAIR_PRIVATE = $(if $(filter 1,$(TARGET_POINTER) $(OUTPUT_BAR)),shell_files/r20.h) $(if $(filter 1,$(OUTPUT_BAR)),$(addprefix r21/,allocation.h selection.h) $(addprefix r22/,allocation.h bindings.h client.h discovery.h matching.h record.h requests.h selection.h))
 PAIR_TRIAL = $(foreach h,$(PAIR_PRIVATE),install -d "$$headers/$(dir $(h))" && install -m 644 src/$(h) "$$headers/$(h)" &&)
 .PHONY: check-panel-pair
 check-panel-pair: $(BUILD)/panel-pair-test

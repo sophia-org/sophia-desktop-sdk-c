@@ -67,7 +67,7 @@ int sf_r22_frame_decode(const void *src, size_t bytes, struct sophia_sft_record 
     return 0;
 }
 
-int sf_r22_commit_encode(void *dst, size_t capacity, const struct sf_r20_limits *limits,
+int sf_r22_commit_encode(void *dst, size_t capacity, const struct sf_r21_limits *limits,
                          const struct sophia_sft_record *v, uint64_t binding,
                          const struct sf_r20_target *targets, size_t count, size_t *written)
 {
@@ -78,10 +78,10 @@ int sf_r22_commit_encode(void *dst, size_t capacity, const struct sf_r20_limits 
     if (bind(&r, binding))
         return -1;
     /* This refuses every other kind. */
-    return sf_r20_commit_encode(dst, capacity, limits, &r, targets, count, written);
+    return sf_r21_commit_encode(dst, capacity, limits, &r, targets, count, written);
 }
 
-int sf_r22_commit_decode(const void *src, size_t bytes, const struct sf_r20_limits *limits,
+int sf_r22_commit_decode(const void *src, size_t bytes, const struct sf_r21_limits *limits,
                          struct sophia_sft_record *out, uint64_t *binding,
                          struct sf_r20_target *targets, size_t *count)
 {
@@ -89,7 +89,7 @@ int sf_r22_commit_decode(const void *src, size_t bytes, const struct sf_r20_limi
     int status;
     if (!out || !binding)
         return -4;
-    status = sf_r20_commit_decode(src, bytes, limits, &r, targets, count);
+    status = sf_r21_commit_decode(src, bytes, limits, &r, targets, count);
     if (status)
         return status;
     *binding = unbind(&r);

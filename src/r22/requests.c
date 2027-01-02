@@ -7,7 +7,7 @@ enum { GRANTED = 1, REJECTED, RELEASED, INVALIDATED };
 
 int sf_r22_requests_init(struct sf_r22_requests *r, const struct sf_r22_limits *limits)
 {
-    const struct sophia_sf_limits *v = limits ? &limits->base.base : NULL;
+    const struct sophia_sf_limits *v = limits ? &limits->base.base.base : NULL;
     if (!r || !v || v->max_pending_allocation_requests > SF_R22_MAX_REQUESTS)
         return -4;
     memset(r, 0, sizeof(*r));
@@ -80,7 +80,7 @@ int sf_r22_requests_make(struct sf_r22_requests *r, const struct sf_r22_client *
                          const struct sophia_sf_allocation_request *want, uint64_t binding,
                          uint8_t out[SF_R22_REQUEST_BYTES])
 {
-    struct sf_r22_allocation_request v = {{0}, {0}, 0};
+    struct sf_r22_allocation_request v = {{0}, {0}, 0, 0};
     const struct sf_r22_target *prior = NULL, *bar = NULL;
     size_t n;
     uint32_t i;
@@ -143,7 +143,7 @@ int sf_r22_requests_make(struct sf_r22_requests *r, const struct sf_r22_client *
     /* The codec knows the shape of each role and operation. */
     if (!margin_ok(r, v.base.margin_top) || !margin_ok(r, v.base.margin_right) ||
         !margin_ok(r, v.base.margin_bottom) || !margin_ok(r, v.base.margin_left) ||
-        sf_r22_request_encode(out, SF_R22_REQUEST_BYTES, &v, &n))
+        sf_r22_request_encode(out, SF_R22_REQUEST_BYTES, 0, &v, &n))
         return -4;
     if (!go || r->count >= r->most)
         return -1;

@@ -30,7 +30,7 @@ static size_t unhex(const char *t, uint8_t *b)
 static void begin(const long long *a)
 {
     struct sf_r22_limits v = {.max_bar_sources = 2};
-    struct sophia_sf_limits *b = &v.base.base;
+    struct sophia_sf_limits *b = &v.base.base.base;
     b->max_allocations_total = 16;
     b->max_allocations_per_output = 4;
     b->max_pending_allocation_requests = 4;
@@ -44,10 +44,10 @@ static void begin(const long long *a)
     b->max_candidate_surfaces = (uint32_t)a[1];
     b->max_candidate_placements = 32;
     b->max_candidate_targets = (uint32_t)a[2];
-    v.base.hover_granted = (uint16_t)a[3];
-    v.base.press_granted = (uint16_t)a[4];
-    v.base.drag_granted = (uint16_t)a[5];
-    v.base.drag_axis_steps = 64;
+    v.base.base.hover_granted = (uint16_t)a[3];
+    v.base.base.press_granted = (uint16_t)a[4];
+    v.base.base.drag_granted = (uint16_t)a[5];
+    v.base.base.drag_axis_steps = 64;
     b->max_pending_actions = (uint32_t)a[6];
     b->grant_connection_epoch = EPOCH;
     b->grant_content_epoch = GRANT;

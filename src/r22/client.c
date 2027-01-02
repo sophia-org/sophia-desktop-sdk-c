@@ -7,7 +7,7 @@ enum { GRANTED = 1, REJECTED = 2 };
 int sf_r22_client_init(struct sf_r22_client *c, uint64_t connection_epoch, uint64_t content_epoch,
                        uint64_t channel, const struct sf_r22_limits *limits, uint64_t extensions)
 {
-    const struct sophia_sf_limits *v = limits ? &limits->base.base : NULL;
+    const struct sophia_sf_limits *v = limits ? &limits->base.base.base : NULL;
     if (!c || !connection_epoch || !content_epoch || !v || !limits->max_bar_sources ||
         limits->max_bar_sources > 3 || !v->max_allocations_total || !v->max_allocations_per_output)
         return -4;
@@ -19,7 +19,7 @@ int sf_r22_client_init(struct sf_r22_client *c, uint64_t connection_epoch, uint6
     c->most_allocations = v->max_allocations_total;
     c->most_on_output = v->max_allocations_per_output;
     c->popouts = v->max_popouts_per_output != 0;
-    c->overlay = (extensions & SF_R20_OVERLAY) && limits->base.max_overlays;
+    c->overlay = (extensions & SF_R20_OVERLAY) && limits->base.base.max_overlays;
     return 0;
 }
 

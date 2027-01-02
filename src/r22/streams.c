@@ -235,8 +235,8 @@ int sf_r22_streams_commit(struct sf_r22_streams *s, struct sf_r22_loans *l,
         if (!same(next[i], v->shown[i]))
             old = live(l, v->shown[i]);
     to->surface_count = to->placement_count = next[POPOUT].id ? 2 : 1;
-    if (to->surface_count > s->limits.base.max_candidate_surfaces ||
-        to->placement_count > s->limits.base.max_candidate_placements)
+    if (to->surface_count > s->limits.base.base.max_candidate_surfaces ||
+        to->placement_count > s->limits.base.base.max_candidate_placements)
         return -1;
     r.header = (struct sophia_sf_header){SOPHIA_SFT_COMMIT, c->connection_epoch, 1, 0};
     to->transaction = s->last_transaction + 1;
@@ -266,8 +266,8 @@ int sf_r22_streams_commit(struct sf_r22_streams *s, struct sf_r22_loans *l,
         r.value.commit.retire = (struct sophia_sft_retire){
             s->last_transaction + 2, old->loan.resource_id, old->loan.resource_generation};
     }
-    if (room > s->limits.base.max_candidate_bytes)
-        room = s->limits.base.max_candidate_bytes;
+    if (room > s->limits.base.base.max_candidate_bytes)
+        room = s->limits.base.base.max_candidate_bytes;
     if (sf_r22_commit_encode(out, room, &s->limits, &r, want->binding_generation, want->targets,
                              want->count, written))
         return -4;
