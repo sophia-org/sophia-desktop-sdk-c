@@ -72,6 +72,9 @@ int sf_r22_pixels_answer(struct sf_r22_pixels *, uint64_t event_id, uint16_t dis
  * sf_r22_input_activate. AGAIN: no such Action. IndicatorActivationOutcome tells how it went. */
 int sf_r22_pixels_activate(struct sf_r22_pixels *, uint64_t event_id,
                            uint64_t snapshot_generation, uint64_t *ticket);
+/* The whole list of names for NAMED_OPENINGS. See sf_r22_input_names. */
+int sf_r22_pixels_names(struct sf_r22_pixels *, const char *const *names, size_t count,
+                        uint64_t *ticket);
 /* A PointerAck for every pointer record of one kind so far. Call until AGAIN. */
 int sf_r22_pixels_ack(struct sf_r22_pixels *, uint64_t *ticket);
 /* The current event if it is a pointer record, else NULL. */

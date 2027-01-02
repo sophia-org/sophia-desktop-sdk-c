@@ -3,9 +3,10 @@
  * is tried again 1000 ms after Session has cancelled it.
  *
  * The left half of a bar repaints that bar in the next of four tones. The right half opens a
- * popout below it, and a press outside closes that. Four lines on standard error tell what
+ * popout below it, and a press outside closes that. If named openings were asked for, a key or a
+ * command can open the popout by the name "popout", and the next one closes it. Five lines on standard error tell what
  * happened: "r22 ready OUTPUT BINDING SOURCE", "r22 action OUTPUT TARGET",
- * "r22 dismiss OUTPUT" and "r22 popout OUTPUT". */
+ * "r22 opening OUTPUT", "r22 dismiss OUTPUT" and "r22 popout OUTPUT". */
 #ifndef SOPHIA_EXAMPLE_BARS_H
 #define SOPHIA_EXAMPLE_BARS_H
 #include "sophia_shell_output_bar.h"
@@ -43,6 +44,7 @@ struct bars {
         int due;
     } objects[SOPHIA_SF_OBJECT_KINDS + 1];
     uint64_t now_ms; /* set before each step, and never smaller */
+    int named; /* the list of names was sent, or was not asked for */
     int fetching, granted; /* granted: ever, on this connection */
 };
 

@@ -138,6 +138,40 @@ int sf_r21_numbers_accept(struct sf_r21_numbers *s, const struct sf_r21_openings
     return 0;
 }
 
+int sf_r21_numbers_list(const struct sf_r21_numbers *s, const char *const *names, size_t count,
+                        struct sf_r21_openings *out)
+{
+    uint64_t highest;
+    size_t i, j;
+    if (!s || !out || (count && !names))
+        return -4;
+    if (count > SF_R21_MAX_OPENINGS)
+        return -1;
+    highest = s->highest;
+    memset(out->entries, 0, sizeof(out->entries));
+    out->count = (uint16_t)count;
+    for (i = 0; i < count; i++) {
+        struct sf_r21_opening *v = &out->entries[i];
+        const size_t n = names[i] ? strlen(names[i]) : SF_R21_MAX_NAME + 1;
+        if (n > SF_R21_MAX_NAME)
+            return -1;
+        memcpy(v->name, names[i], n);
+        for (j = 0; j < s->count && strcmp(s->previous[j].name, v->name); j++)
+            ;
+        v->number = j < s->count ? s->previous[j].number : ++highest;
+    }
+    return 0;
+}
+
+const char *sf_r21_numbers_name(const struct sf_r21_numbers *s, uint64_t number)
+{
+    size_t i;
+    for (i = 0; s && number && i < s->count; i++)
+        if (s->previous[i].number == number)
+            return s->previous[i].name;
+    return NULL;
+}
+
 /* An opening has the rules of a click, but its target is zero. */
 int sf_r21_action_encode(void *dst, size_t capacity, const struct sf_r21_limits *limits,
                          const struct sophia_sf_record *action, size_t *written)

@@ -1,22 +1,22 @@
 #ifndef SOPHIA_R22_INPUT_H
 #define SOPHIA_R22_INPUT_H
-/* Draft shell revision 22: Action, the pointer records of TARGET_POINTER and their two acks.
- * Pure state over that of revision 20, which is one for the connection: event ids, hover, a
+/* Draft shell revision 22: Action, the pointer records of TARGET_POINTER and their two acks,
+ * and the names of NAMED_OPENINGS. Pure state over that of revision 21, which is one for the connection: event ids, hover, a
  * press and the three pointer sequences run across all outputs. Private like selection.h. */
-#include "../shell_files/r20.h"
+#include "../r21/tracker.h"
 #include "streams.h"
 
 /* SDK-owned fields. */
 struct sf_r22_input {
-    struct sf_r20_limits limits;
-    struct sf_r20_pointer_state state;
+    struct sf_r21_state state;
+    struct sf_r21_numbers names; /* of every list that was sent */
     struct sf_r20_pointer pointer; /* the last pointer record */
     /* The last Actions of kind 1 that were answered as consumed, and not activated yet. */
     struct sophia_sf_action consumed[SF_R20_MAX_ACTIONS];
     uint32_t consumed_count;
 };
 
-/* Takes the decoded Limits. Their pointer grants are 0 if TARGET_POINTER was not selected. */
+/* Takes the decoded Limits. What an extension grants is 0 there if it was not selected. */
 void sf_r22_input_init(struct sf_r22_input *, const struct sf_r22_limits *);
 /* Is this the kind of an Action or a pointer record? */
 int sf_r22_input_kind(uint16_t kind);
@@ -24,7 +24,8 @@ int sf_r22_input_kind(uint16_t kind);
  * it: then the connection must end. Besides the rules of revision 20, a place may not name an
  * allocation that was never granted, a held one with another output or a later generation, or
  * a candidate that was never sent. Input for an allocation that has ended can cross, and is
- * answered like any other. Hover leaves one output before it enters another. */
+ * answered like any other. Hover leaves one output before it enters another. An opening names
+ * a number that was sent, though perhaps not in the last list. */
 int sf_r22_input_event(struct sf_r22_input *, const struct sf_r22_client *,
                        const struct sf_r22_streams *, const void *src, size_t bytes);
 
@@ -40,6 +41,10 @@ int sf_r22_input_answer(struct sf_r22_input *, struct sf_r22_streams *, uint64_t
  * `snapshot_generation` is that of the Indicators which the caller has read. */
 int sf_r22_input_activate(struct sf_r22_input *, struct sf_r22_streams *, uint64_t event_id,
                           uint64_t snapshot_generation, void *out, size_t room, size_t *written);
+/* NamedOpenings with these names, the whole list. -4 is also a list that is not valid, or
+ * Limits without openings. */
+int sf_r22_input_names(struct sf_r22_input *, struct sf_r22_streams *, const char *const *names,
+                       size_t count, void *out, size_t room, size_t *written);
 /* Every pointer record of one kind so far. Call until -1. */
 int sf_r22_input_ack(struct sf_r22_input *, struct sf_r22_streams *, void *out, size_t room,
                      size_t *written);

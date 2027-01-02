@@ -1,8 +1,9 @@
 /* The fixed trial of a bar on every output. See bars.h.
  *
  * Session starts it as a shell component with the `bar` role, without arguments, and gives it
- * SOPHIA_LAUNCH_AUTH_FD and SOPHIA_PIXEL_SOURCE_FDS. Built only with OUTPUT_BAR=1, twice: the
- * second time with BARS_POINTER, which also asks for TARGET_POINTER. It ends with 0 when
+ * SOPHIA_LAUNCH_AUTH_FD and SOPHIA_PIXEL_SOURCE_FDS. Built only with OUTPUT_BAR=1: as it is,
+ * with BARS_POINTER, which also asks for TARGET_POINTER, and with BARS_OPENINGS, which asks for
+ * NAMED_OPENINGS. It ends with 0 when
  * Session closes the connection or sends SIGTERM. */
 #define _POSIX_C_SOURCE 200809L
 #include "bars.h"
@@ -20,10 +21,12 @@
 #include <unistd.h>
 
 enum { MSIZE = 8192, QUEUE = 65536, OBJECTS = 65536, REPLY_MS = 5000 };
-#ifdef BARS_POINTER
-#define POINTER 1
+#if defined BARS_POINTER
+#define FEATURES SOPHIA_OB_WITH_POINTER
+#elif defined BARS_OPENINGS
+#define FEATURES SOPHIA_OB_WITH_OPENINGS
 #else
-#define POINTER 0
+#define FEATURES 0
 #endif
 
 static struct sophia_9p_client role, relay;
@@ -127,7 +130,7 @@ static int run(uint32_t root) {
                                     .queue_bytes = QUEUE, .object_capacity = OBJECTS};
   void *storage = malloc(bytes);
   int started = 0;
-  config.offer = sophia_ob_hello(POINTER);
+  config.offer = sophia_ob_hello_with(FEATURES);
   config.object_storage = malloc(OBJECTS);
   if (!storage || !config.object_storage ||
       sophia_ss_open_attached(&session, &role, root, &config, storage, bytes))

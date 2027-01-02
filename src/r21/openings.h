@@ -44,6 +44,13 @@ struct sf_r21_numbers {
 /* -1 is a malformed list: a new entry's number is not above every number sent
  * before. The state is then as it was. */
 int sf_r21_numbers_accept(struct sf_r21_numbers *state, const struct sf_r21_openings *list);
+/* Fills count and entries of `out` with these names, in this order. One that stays from the
+ * last list keeps its number, and every other gets one that was never sent. -1 for more names
+ * than a list holds or a longer one. The encoder checks the rest. */
+int sf_r21_numbers_list(const struct sf_r21_numbers *state, const char *const *names,
+                        size_t count, struct sf_r21_openings *out);
+/* The name of this number in the last list, or NULL. */
+const char *sf_r21_numbers_name(const struct sf_r21_numbers *state, uint64_t number);
 
 /* Action, event 37. Kind 5 needs NAMED_OPENINGS, which `limits` shows by
  * max_named_openings. The revision 20 codec checks the other kinds. */

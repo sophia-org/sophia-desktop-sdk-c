@@ -33,6 +33,13 @@ enum { SOPHIA_OB_BAR = 1, SOPHIA_OB_POPOUT = 2 }; /* role */
 
 /* With `pointer`, TARGET_POINTER is asked for too: hover, press, drag and steps. */
 struct sophia_sf_negotiate sophia_ob_hello(int pointer);
+/* The same with any of these added up. Session refuses an offer that it does not have in full,
+ * and a sum with another number in it is no offer. */
+enum {
+    SOPHIA_OB_WITH_POINTER = 1, /* TARGET_POINTER */
+    SOPHIA_OB_WITH_OPENINGS = 2 /* NAMED_OPENINGS: sophia_ob_openings */
+};
+struct sophia_sf_negotiate sophia_ob_hello_with(unsigned features);
 
 /* SOPHIA_PIXEL_SOURCE_FDS: one to three numbers with single commas. Returns how many, or -1. */
 int sophia_ob_sources_parse(const char *list, int fds[SOPHIA_OB_MAX_SOURCES]);
@@ -188,9 +195,24 @@ int sophia_ob_commit(struct sophia_ob *, const struct sophia_ob_scene *, uint64_
  * and CandidateOutcome name it. */
 uint64_t sophia_ob_last_candidate(const struct sophia_ob *);
 
-/* Input. An Action comes whole from sophia_ss_event. Answers one of kind 1, 2 or 4 by its event_id. AGAIN: there is nothing to answer,
- * or Session has cancelled it. */
+/* Input. An Action comes whole from sophia_ss_event. Answers one of kind 1, 2, 4 or
+ * 5 by its event_id. AGAIN: there is nothing to answer, or Session has cancelled it. */
 int sophia_ob_answer(struct sophia_ob *, uint64_t event_id, int consumed, uint64_t *ticket);
+/* Names what Session may ask this bar to open for a key or a command: 0 to 8 names of 1 to 32
+ * ASCII letters, digits, '-' and '_'. This is the whole list, and a name that is left out is
+ * withdrawn. Send it at any time. Session takes lists no faster than Limits says, and the
+ * newest one counts. ARGUMENT: a name is not valid, or SOPHIA_OB_WITH_OPENINGS was not asked
+ * for. The last list then still counts.
+ *
+ * Session asks with an Action of kind SOPHIA_OB_ACTION_OPENING on a bar. Its action_id is for
+ * sophia_ob_opening_name. Answer it as consumed if the bar does it, and then ask for the popout,
+ * or end the one that is open. An Action of kind 3 with the same event_id cancels it. */
+enum { SOPHIA_OB_ACTION_OPENING = 5 };
+int sophia_ob_openings(struct sophia_ob *, const char *const *names, size_t count,
+                       uint64_t *ticket);
+/* The name of this number in the last list, until the next one is sent. NULL: it is withdrawn,
+ * so answer that Action as not consumed. */
+const char *sophia_ob_opening_name(const struct sophia_ob *, uint64_t number);
 /* After an Action of kind 1 on an indicator was answered as consumed, asks for what the
  * indicator does, for example to show a workspace. The target must have had the indicator as
  * target_id and its action as action_id. `snapshot_generation` is that of the Indicators that

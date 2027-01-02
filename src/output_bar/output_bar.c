@@ -35,13 +35,23 @@ typedef char same_numbers[(int)SOPHIA_OB_MAX_SOURCES == (int)SF_R22_SOURCES &&
                           (int)SOPHIA_OB_EVENT_PRESS == (int)SF_R20_POINTER_PRESS &&
                           (int)SOPHIA_OB_EVENT_PRESS_END == (int)SF_R20_POINTER_PRESS_END &&
                           (int)SOPHIA_OB_EVENT_DRAG == (int)SF_R20_POINTER_DRAG &&
-                          (int)SOPHIA_OB_EVENT_STEPS == (int)SF_R20_POINTER_STEPS
+                          (int)SOPHIA_OB_EVENT_STEPS == (int)SF_R20_POINTER_STEPS &&
+                          (int)SOPHIA_OB_ACTION_OPENING == (int)SF_R21_ACTION_OPENING
                       ? 1
                       : -1];
 
 struct sophia_sf_negotiate sophia_ob_hello(int pointer)
 {
-    return sf_r22_session_hello(pointer ? SF_R20_POINTER : 0);
+    return sophia_ob_hello_with(pointer ? SOPHIA_OB_WITH_POINTER : 0);
+}
+
+struct sophia_sf_negotiate sophia_ob_hello_with(unsigned features)
+{
+    const struct sophia_sf_negotiate none = {0};
+    if (features & ~(unsigned)(SOPHIA_OB_WITH_POINTER | SOPHIA_OB_WITH_OPENINGS))
+        return none;
+    return sf_r22_session_hello((features & SOPHIA_OB_WITH_POINTER ? SF_R20_POINTER : 0) |
+                                (features & SOPHIA_OB_WITH_OPENINGS ? SF_R21_OPENINGS : 0));
 }
 
 int sophia_ob_sources_parse(const char *list, int fds[SOPHIA_OB_MAX_SOURCES])
@@ -276,6 +286,17 @@ int sophia_ob_commit(struct sophia_ob *b, const struct sophia_ob_scene *v, uint6
 int sophia_ob_answer(struct sophia_ob *b, uint64_t event_id, int consumed, uint64_t *ticket)
 {
     return sf_r22_pixels_answer(b ? &b->px : NULL, event_id, consumed ? 1 : 2, ticket);
+}
+
+int sophia_ob_openings(struct sophia_ob *b, const char *const *names, size_t count,
+                       uint64_t *ticket)
+{
+    return sf_r22_pixels_names(b ? &b->px : NULL, names, count, ticket);
+}
+
+const char *sophia_ob_opening_name(const struct sophia_ob *b, uint64_t number)
+{
+    return client(b) ? sf_r21_numbers_name(&b->px.input.names, number) : NULL;
 }
 
 uint64_t sophia_ob_last_candidate(const struct sophia_ob *b)

@@ -348,6 +348,18 @@ int sf_r22_pixels_activate(struct sf_r22_pixels *p, uint64_t event, uint64_t sna
     return reply(p, r, b, n, ticket);
 }
 
+int sf_r22_pixels_names(struct sf_r22_pixels *p, const char *const *names, size_t count,
+                        uint64_t *ticket)
+{
+    uint8_t b[SF_R21_LIST_BYTES];
+    size_t n = 0;
+    int r = may(p, ticket, sizeof(b), 0);
+    if (r)
+        return r;
+    r = sf_r22_input_names(&p->input, &p->streams, names, count, b, sizeof(b), &n);
+    return reply(p, r, b, n, ticket);
+}
+
 int sf_r22_pixels_ack(struct sf_r22_pixels *p, uint64_t *ticket)
 {
     uint8_t b[ACK];

@@ -189,8 +189,8 @@ static void offers(void)
     for (i = 0; i < 64; i++) {
         v = c;
         v.offer.required_capabilities ^= UINT64_C(1) << i;
-        if (i == 30) { /* TARGET_POINTER, the one choice */
-            extensions = SF_R20_POINTER;
+        if (i == 30 || i == 32 || i == 33) { /* the extensions */
+            extensions = UINT64_C(1) << i;
             assert(!memcmp(&v.offer, &(struct sophia_sf_negotiate){22, 22, 0}, 4) &&
                    v.offer.required_capabilities == asks().offer.required_capabilities);
             extensions = 0;
@@ -841,13 +841,17 @@ static void open_ready(struct rig *r)
     peer_put(limits + 64, 4u << 20, 8);
     peer_put(limits + 72, 12u << 20, 8);
     peer_put(limits + 80, 12u << 20, 8);
-    if (extensions) { /* hover, press and drag granted, 64 steps of a drag */
-        pointing.capabilities |= extensions;
+    pointing.capabilities |= extensions;
+    if (extensions & SF_R20_POINTER) { /* hover, press and drag granted, 64 steps of a drag */
         peer_put(limits + 296, 1, 2);
         peer_put(limits + 298, 1, 2);
         peer_put(limits + 300, 1, 2);
         peer_put(limits + 304, 64, 4);
         peer_put(limits + 308, 60000, 4);
+    }
+    if (extensions & SF_R21_OPENINGS) { /* 8 names, and one list in 1000 ms */
+        peer_put(limits + 328, 8, 2);
+        peer_put(limits + 336, 1000, 4);
     }
     admit(r);
     r->p.welcome_override = &pointing;
@@ -1832,6 +1836,135 @@ static void indicator(void)
     extensions = 0;
 }
 
+/* Kind 5 on the bar of binding 1, or 3 to cancel it. */
+static void opening(struct rig *r, unsigned kind, uint64_t candidate, uint64_t number,
+                    uint64_t event)
+{
+    uint8_t b[152] = {0};
+    place(b, 1, candidate, 0);
+    peer_put(b + 120, 0, 8);
+    peer_put(b + 128, number, 8);
+    peer_put(b + 136, event, 8);
+    peer_put(b + 144, kind, 2);
+    peer_put(b + 146, kind == 3, 2);
+    tell(r, SOPHIA_SF_ACTION, b, sizeof b);
+}
+/* Session takes this list. */
+static struct sf_r21_openings names(struct rig *r, size_t count, const char *const *list)
+{
+    struct sf_r21_openings v;
+    uint8_t q[512];
+    uint64_t ticket;
+    assert(!sophia_ob_openings((struct sophia_ob *)&px, list, count, &ticket));
+    sent(r, SF_R21_NAMED_OPENINGS, q);
+    assert(!sf_r21_openings_decode(q, SF_R21_LIST_BYTES, SF_R21_OPENINGS, &v));
+    assert(v.count == count);
+    return v;
+}
+static void fails(struct rig *r)
+{
+    rig_run(r, 2);
+    assert(sophia_ss_state(&r->s) == SOPHIA_SS_FAILED);
+    rig_close(r);
+}
+
+/* Names that a key or a command may open. The Rust SDK runs the same sequences. */
+static void openings(void)
+{
+    static const char *const two[] = {"popout", "menu"}, *const menu[] = {"menu"};
+    static const char *const longest = "123456789012345678901234567890123";
+    const char *nine[9] = {"1", "2", "3", "4", "5", "6", "7", "8", "9"};
+    const char *const bad[][2] = {{"a b", "b"}, {"", "b"}, {"a", "a"}, {longest, "b"}};
+    struct sophia_ob *const bar = (struct sophia_ob *)&px;
+    struct sf_r21_openings v;
+    struct rig r;
+    static uint8_t q[512];
+    uint64_t ticket, id;
+    unsigned i, submits;
+    assert(sophia_ob_hello_with(SOPHIA_OB_WITH_POINTER | SOPHIA_OB_WITH_OPENINGS)
+               .required_capabilities == (SF_R22_BASE | SF_R20_POINTER | SF_R21_OPENINGS));
+    assert(!sophia_ob_hello_with(64).minimum_revision);
+    for (i = 0; i < 2; i++) { /* with and without TARGET_POINTER */
+        extensions = SF_R21_OPENINGS | (i ? SF_R20_POINTER : 0);
+        show_two(&r);
+        assert(!sophia_ob_opening_name(bar, 1));
+        v = names(&r, 2, two);
+        assert(v.entries[0].number == 1 && !strcmp(v.entries[0].name, "popout") &&
+               v.entries[1].number == 2 && !strcmp(v.entries[1].name, "menu"));
+        opening(&r, 5, 1, 2, 1);
+        assert(!strcmp(sophia_ob_opening_name(bar, 2), "menu"));
+        assert(!sophia_ob_answer(bar, 1, 1, &ticket));
+        /* Session has to read the answer before it sees a request for the popout. */
+        assert(ask_popout(&r, 0x61, &id, &ticket) == SOPHIA_9P_BUSY);
+        sent(&r, SOPHIA_SF_ACTION_ACK, q);
+        assert(!peer_get(q + 32 + 80, 8) && !peer_get(q + 32 + 88, 8) &&
+               peer_get(q + 32 + 96, 8) == 2 && peer_get(q + 32 + 104, 8) == 1 &&
+               peer_get(q + 32 + 112, 2) == 1);
+        assert(sophia_ob_answer(bar, 1, 1, &ticket) == SOPHIA_9P_AGAIN);
+        assert(sophia_ob_ack(bar, &ticket) == SOPHIA_9P_AGAIN);
+        assert(sophia_ob_activate(bar, 1, 1, &ticket) == SOPHIA_9P_AGAIN);
+        /* A name that stays keeps its number. One that returns gets a new one. */
+        v = names(&r, 1, menu);
+        assert(v.entries[0].number == 2 && !sophia_ob_opening_name(bar, 1));
+        v = names(&r, 2, two);
+        assert(v.entries[0].number == 3 && v.entries[1].number == 2);
+        (void)names(&r, 0, NULL);
+        opening(&r, 5, 1, 3, 2); /* Session asked before it read that */
+        assert(!sophia_ob_opening_name(bar, 3) && !sophia_ob_answer(bar, 2, 0, &ticket));
+        sent(&r, SOPHIA_SF_ACTION_ACK, q);
+        assert(peer_get(q + 32 + 112, 2) == 2);
+        /* A cancelled one gets no answer, and another may come beside a click. */
+        v = names(&r, 1, menu);
+        assert(v.entries[0].number == 4);
+        submits = r.p.submits;
+        opening(&r, 5, 1, 4, 3);
+        opening(&r, 3, 1, 4, 3);
+        assert(sophia_ob_answer(bar, 3, 1, &ticket) == SOPHIA_9P_AGAIN);
+        assert(sophia_ob_ack(bar, &ticket) == SOPHIA_9P_AGAIN);
+        rig_run(&r, 8);
+        assert(r.p.submits == submits);
+        opening(&r, 5, 1, 4, 4);
+        action(&r, 1, 1, 1, 5);
+        assert(!sophia_ob_answer(bar, 5, 1, &ticket));
+        sent(&r, SOPHIA_SF_ACTION_ACK, q);
+        assert(!sophia_ob_answer(bar, 4, 1, &ticket));
+        sent(&r, SOPHIA_SF_ACTION_ACK, q);
+        /* A list that does not go changes nothing. */
+        submits = r.p.submits;
+        for (id = 0; id < 4; id++)
+            assert(sophia_ob_openings(bar, bad[id], 2, &ticket) == SOPHIA_9P_ARGUMENT);
+        assert(sophia_ob_openings(bar, nine, 9, &ticket) == SOPHIA_9P_ARGUMENT);
+        rig_run(&r, 8);
+        assert(r.p.submits == submits && !strcmp(sophia_ob_opening_name(bar, 4), "menu"));
+        /* Nobody knows what Session holds after it refuses a list. */
+        r.p.policy = P_ERROR;
+        r.p.error = 22;
+        r.p.once = 1;
+        assert(!sophia_ob_openings(bar, two, 2, &ticket));
+        rig_run(&r, 4);
+        fails(&r);
+    }
+    /* A second one, a number that was never sent, and a candidate that was not. */
+    for (i = 0; i < 3; i++) {
+        extensions = SF_R21_OPENINGS;
+        show_two(&r);
+        (void)names(&r, 1, two);
+        if (!i)
+            opening(&r, 5, 1, 1, 1);
+        opening(&r, 5, i == 2 ? 3 : 1, i == 1 ? 2 : 1, 2);
+        fails(&r);
+    }
+    for (i = 0; i < 2; i++) { /* before any name, and where no name can be */
+        extensions = i ? SF_R20_POINTER : SF_R21_OPENINGS;
+        show_two(&r);
+        if (i)
+            assert(sophia_ob_openings(bar, two, 2, &ticket) == SOPHIA_9P_ARGUMENT);
+        opening(&r, 5, 1, 1, 1);
+        fails(&r);
+    }
+    extensions = 0;
+}
+
 /* Only requests go out, and it hears no record of a later slice. */
 static void reads_only(void)
 {
@@ -1903,8 +2036,9 @@ int main(void)
     streams();
     input();
     indicator();
+    openings();
     reads_only();
     older_sessions();
-    puts("revision 22 session: offer, welcome, same facts, pin, reopen, refusals, joined feeds, discovery, requests, pixels, streams, input, indicator, older sessions passed");
+    puts("revision 22 session: offer, welcome, same facts, pin, reopen, refusals, joined feeds, discovery, requests, pixels, streams, input, indicator, openings, older sessions passed");
     return 0;
 }

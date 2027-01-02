@@ -15,6 +15,7 @@ int main()
     CHECK(base.minimum_revision == 22 && base.maximum_revision == 22);
     CHECK(base.required_capabilities == 0x430040781 &&
           pointer.required_capabilities == 0x470040781);
+    CHECK(sophia_ob_hello_with(SOPHIA_OB_WITH_OPENINGS).required_capabilities == 0x530040781);
 
     int fds[SOPHIA_OB_MAX_SOURCES];
     uint8_t *maps[SOPHIA_OB_MAX_SOURCES] = {};
@@ -63,6 +64,9 @@ int main()
     CHECK(sophia_ob_close(bar, 1, &ticket) == SOPHIA_9P_ARGUMENT);
     CHECK(sophia_ob_commit(bar, &scene, &ticket) == SOPHIA_9P_ARGUMENT);
     CHECK(sophia_ob_answer(bar, 1, 1, &ticket) == SOPHIA_9P_ARGUMENT);
+    const char *name = "popout";
+    CHECK(sophia_ob_openings(bar, &name, 1, &ticket) == SOPHIA_9P_ARGUMENT);
+    CHECK(!sophia_ob_opening_name(bar, 1));
     CHECK(sophia_ob_activate(bar, 1, 1, &ticket) == SOPHIA_9P_ARGUMENT);
     CHECK(sophia_ob_ack(bar, &ticket) == SOPHIA_9P_ARGUMENT);
     std::printf("output bar SDK outside its tree: session %zu, client %zu bytes, %u objects\n",

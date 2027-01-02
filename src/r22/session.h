@@ -11,7 +11,8 @@
  * can repeat, the qid cannot. A file that breaks a rule ends the session. */
 #include "../sophia_shell_session.h"
 
-/* `extensions` is SF_R20_POINTER (TARGET_POINTER) or 0. */
+/* `extensions` is any set of SF_R22_EXTENSIONS. Another bit gives an offer that no session
+ * takes. */
 struct sophia_sf_negotiate sf_r22_session_hello(uint64_t extensions);
 /* NULL before the session is ready, or at another revision. */
 const struct sf_r22_limits *sf_r22_session_limits(const struct sophia_ss *);

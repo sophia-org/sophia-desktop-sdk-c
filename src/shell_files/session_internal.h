@@ -58,7 +58,7 @@ static inline int sf_session_output_bar(const struct sophia_sf_client *c)
 {
     return c->negotiated && c->profile == SOPHIA_SF_BAR &&
            c->welcome.selected_revision == SF_R22_REVISION &&
-           (c->welcome.capabilities & ~SF_R20_POINTER) == (SF_R22_BASE | 2);
+           (c->welcome.capabilities & ~SF_R22_EXTENSIONS) == (SF_R22_BASE | 2);
 }
 #endif
 /* The exact revision 19 bar with one optional popout. */

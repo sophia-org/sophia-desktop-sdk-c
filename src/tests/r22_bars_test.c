@@ -36,7 +36,7 @@ static void same_picture(const uint8_t *b, unsigned source, int is_popout, unsig
 
 #ifndef BARS_PARTS /* r22_change_test.c takes the parts only */
 static struct {
-    unsigned submits, writes, acks, offers, requests, releases;
+    unsigned submits, writes, acks, offers, requests, releases, lists;
     uint64_t allocation, event;
     int hold;    /* keep source 1 after SP1Q */
     int end;     /* Session ends a popout itself: 1 when it is off the screen, 2 as a release comes */
@@ -84,6 +84,7 @@ static void unhold(struct rig *r)
 static void submitted(struct rig *r, const uint8_t *q)
 {
     const unsigned kind = (unsigned)peer_get(q + 6, 2), n = (unsigned)peer_get(q, 4);
+    struct sf_r21_openings list;
     unsigned b;
     switch (kind) {
     case SOPHIA_SF_ALLOCATION_REQUEST:
@@ -128,6 +129,11 @@ static void submitted(struct rig *r, const uint8_t *q)
             ended(r);
             host.popout = 0;
         }
+        return;
+    case SF_R21_NAMED_OPENINGS:
+        host.lists++;
+        assert(!sf_r21_openings_decode(q, n, SF_R21_OPENINGS, &list) && list.count == 1 &&
+               list.entries[0].number == 1 && !strcmp(list.entries[0].name, "popout"));
         return;
     case SOPHIA_SF_ACTION_ACK:
         host.acks++;
@@ -177,8 +183,25 @@ static void press(struct rig *r, unsigned binding, unsigned target)
     tell(r, SOPHIA_SF_ACTION, b, sizeof b);
 }
 
+/* A key or a command asks for the popout by name, or that is taken back. */
+static void wish(struct rig *r, unsigned binding, int cancelled)
+{
+    uint8_t b[152] = {0};
+    px.session = &r->s;
+    place(b, binding, host.candidate[binding - 1], 0);
+    peer_put(b + 120, 0, 8);
+    peer_put(b + 128, 1, 8);
+    peer_put(b + 136, cancelled ? host.event : ++host.event, 8);
+    peer_put(b + 144, cancelled ? 3 : 5, 2);
+    peer_put(b + 146, cancelled, 2);
+    tell(r, SOPHIA_SF_ACTION, b, sizeof b);
+}
+
 static void trial(uint64_t mask, int end)
 {
+    static const char usual[] = "r22 ready 1 1 1\nr22 ready 2 2 2\nr22 action 1 1\n"
+                                "r22 action 1 1\nr22 action 2 1\nr22 action 2 1\n"
+                                "r22 action 1 2\nr22 popout 1\nr22 dismiss 1\n";
     char lines[1024] = {0};
     struct rig r;
     FILE *log = tmpfile();
@@ -224,14 +247,29 @@ static void trial(uint64_t mask, int end)
     run(&r);
     assert(host.frames[0] == 5 && host.offers == frames && !bars.popout.allocation);
     assert(host.releases == (end != 1));
+    assert(host.lists == !!(mask & SF_R21_OPENINGS));
+    if (host.lists) { /* the same by name */
+        host.popout = 0;
+        wish(&r, 1, 0);
+        run(&r);
+        assert(host.requests == 4 && host.frames[0] == 6 && bars.popout.allocation);
+        frames = host.acks;
+        wish(&r, 1, 0);
+        run(&r);
+        assert(host.frames[0] == 7 && !bars.popout.allocation && host.acks == frames + 1);
+        wish(&r, 1, 1); /* this crosses the answer */
+        run(&r);
+        assert(host.requests == 4 && host.frames[0] == 7 && host.acks == frames + 1);
+    }
     fflush(stderr);
     dup2(old, 2);
     close(old);
     rewind(log);
     assert(fread(lines, 1, sizeof lines - 1, log) > 0);
     fclose(log);
-    if (strcmp(lines, "r22 ready 1 1 1\nr22 ready 2 2 2\nr22 action 1 1\nr22 action 1 1\n"
-                      "r22 action 2 1\nr22 action 2 1\nr22 action 1 2\nr22 popout 1\nr22 dismiss 1\n")) {
+    if (strncmp(lines, usual, strlen(usual)) ||
+        strcmp(lines + strlen(usual),
+               host.lists ? "r22 opening 1\nr22 popout 1\nr22 opening 1\n" : "")) {
         fprintf(stderr, "%s", lines);
         assert(!"other lines");
     }
@@ -251,8 +289,9 @@ int main(void)
     for (end = 0; end < 3; end++) {
         trial(0, end);
         trial(SF_R20_POINTER, end);
+        trial(SF_R21_OPENINGS, end);
     }
-    puts("revision 22 bars: both masks, three ends of a popout passed");
+    puts("revision 22 bars: three masks, three ends of a popout passed");
     return 0;
 }
 #endif

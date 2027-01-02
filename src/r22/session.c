@@ -14,12 +14,12 @@ struct sophia_sf_negotiate sf_r22_session_hello(uint64_t extensions)
 int sf_r22_bar_offer(const struct sophia_sf_negotiate *v)
 {
     return v->minimum_revision == SF_R22_REVISION && v->maximum_revision == SF_R22_REVISION &&
-           (v->required_capabilities & ~SF_R20_POINTER) == SF_R22_BASE;
+           (v->required_capabilities & ~SF_R22_EXTENSIONS) == SF_R22_BASE;
 }
 
 int sf_r22_bar_limits(struct sophia_sf_client *c, size_t bytes)
 {
-    const uint64_t extensions = c->welcome.capabilities & SF_R20_POINTER;
+    const uint64_t extensions = c->welcome.capabilities & SF_R22_EXTENSIONS;
     struct sf_r22_limits v;
     if (sf_r22_limits_decode(c->object_storage, bytes, extensions, &v))
         return -1;
@@ -69,13 +69,19 @@ int sf_r22_bar_heard(struct sophia_sf_client *c, const struct sophia_sf_record *
     return 0;
 }
 
-static int ack(uint64_t kind) { return kind == SOPHIA_SF_ACTION_ACK || kind == SF_R20_POINTER_ACK; }
+/* Kinds that the older codec does not know. */
+static int later(uint64_t kind)
+{
+    return kind == SF_R20_POINTER_ACK || kind == SF_R21_NAMED_OPENINGS;
+}
+/* Nobody knows what Session still holds after it refuses one of these. */
+static int told(uint64_t kind) { return kind == SOPHIA_SF_ACTION_ACK || later(kind); }
 
 int sf_r22_bar_refused(struct sophia_sf_client *c, uint64_t ticket)
 {
     const struct sf_r22_requests *q = &c->r22.requests;
     uint32_t i;
-    if (ack(sf_get(c->tx_storage + 6, 2)))
+    if (told(sf_get(c->tx_storage + 6, 2)))
         return -1;
     for (i = 0; i < q->count && q->tickets[i] != ticket; i++)
         ;
@@ -92,7 +98,7 @@ int sf_r22_bar_candidate(const uint8_t *b, size_t n)
     const uint64_t kind = sf_get(b + 6, 2);
     /* streams.c and input.c make these, and a caller cannot submit a record. */
     if ((kind >= SOPHIA_SFT_OPEN && kind <= SOPHIA_SFT_COMMIT) ||
-        kind == SOPHIA_SF_RESOURCE_RETIRE || kind == SOPHIA_SF_INDICATOR_ACTIVATE || ack(kind))
+        kind == SOPHIA_SF_RESOURCE_RETIRE || kind == SOPHIA_SF_INDICATOR_ACTIVATE || told(kind))
         return 0;
     return sf_r22_request_decode(b, n, 0, &v);
 }
@@ -127,7 +133,7 @@ int sf_r22_bar_event(const struct sophia_sf_client *c, const uint8_t *b, size_t 
     /* sf_r22_pixels_input judges it. The caller gets an Action whole and the header of a
      * pointer record. */
     if (kind == SOPHIA_SF_ACTION)
-        return c->have_limits ? sf_r20_action_decode(b, n, &c->r22.limits.base.base, r) : -1;
+        return c->have_limits ? sf_r21_action_decode(b, n, &c->r22.limits.base, r) : -1;
     if (sf_r22_input_kind(kind)) {
         struct sf_r20_pointer v;
         if (sf_r20_pointer_decode(b, n, &v))
@@ -137,14 +143,14 @@ int sf_r22_bar_event(const struct sophia_sf_client *c, const uint8_t *b, size_t 
         return 0;
     }
     if (kind == SOPHIA_SF_SUBMITTED && n == SOPHIA_SF_HEADER_BYTES + 16u &&
-        sf_get(b + SOPHIA_SF_HEADER_BYTES + 8, 2) == SF_R20_POINTER_ACK) {
+        later(sf_get(b + SOPHIA_SF_HEADER_BYTES + 8, 2))) {
         /* The older codec does not know the kind that this receipt names. */
         uint8_t copy[SOPHIA_SF_HEADER_BYTES + 16];
         memcpy(copy, b, n);
         sf_put(copy + SOPHIA_SF_HEADER_BYTES + 8, SOPHIA_SF_ACTION_ACK, 2);
         if (sophia_sf_decode(copy, n, r))
             return -1;
-        r->value.submitted.candidate_kind = SF_R20_POINTER_ACK;
+        r->value.submitted.candidate_kind = (uint16_t)sf_get(b + SOPHIA_SF_HEADER_BYTES + 8, 2);
         return 0;
     }
     if (sf_get(b + 6, 2) == SOPHIA_SF_OBJECT_PUBLISHED)

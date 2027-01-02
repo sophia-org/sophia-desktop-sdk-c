@@ -5,8 +5,7 @@
 void sf_r22_input_init(struct sf_r22_input *in, const struct sf_r22_limits *v)
 {
     memset(in, 0, sizeof(*in));
-    in->limits = v->base.base;
-    sf_r20_pointer_start(&in->state, &v->base.base);
+    sf_r21_state_start(&in->state, &v->base);
 }
 
 static int pointer(uint16_t kind)
@@ -55,10 +54,11 @@ int sf_r22_input_event(struct sf_r22_input *in, const struct sf_r22_client *c,
         return -1;
     if (!pointer((uint16_t)sf_get((const uint8_t *)src + 6, 2))) {
         const struct sophia_sf_action *a = &r.value.action;
-        return sf_r20_action_decode(src, bytes, &in->limits, &r) ||
+        return sf_r21_action_decode(src, bytes, &in->state.limits, &r) ||
                        !known(c, s, a->output_id, a->output_generation, a->candidate_generation,
                               a->allocation_id, a->allocation_generation) ||
-                       sf_r20_pointer_action(&in->state, a) < 0
+                       (a->kind == SF_R21_ACTION_OPENING && a->action_id > in->names.highest) ||
+                       sf_r21_state_action(&in->state, a) < 0
                    ? -1
                    : 0;
     }
@@ -67,10 +67,10 @@ int sf_r22_input_event(struct sf_r22_input *in, const struct sf_r22_client *c,
     at = place(&v);
     if (at && (!known(c, s, at->output_id, at->output_generation, at->candidate_generation,
                       at->allocation_id, at->allocation_generation) ||
-               (v.header.kind == SF_R20_POINTER_HOVER && in->state.hovering &&
-                in->state.hover.output_id != at->output_id)))
+               (v.header.kind == SF_R20_POINTER_HOVER && in->state.pointer.hovering &&
+                in->state.pointer.hover.output_id != at->output_id)))
         return -1;
-    if (sf_r20_pointer_event(&in->state, &v))
+    if (sf_r20_pointer_event(&in->state.pointer, &v))
         return -1;
     in->pointer = v;
     return 0;
@@ -79,13 +79,13 @@ int sf_r22_input_event(struct sf_r22_input *in, const struct sf_r22_client *c,
 int sf_r22_input_answer(struct sf_r22_input *in, struct sf_r22_streams *s, uint64_t event,
                         uint16_t disposition, void *out, size_t room, size_t *written)
 {
-    struct sf_r20_pointer_state next;
+    struct sf_r21_state next;
     struct sophia_sf_action a;
     struct sophia_sf_record r = {0};
     if (!in || !s || !out || !written || disposition < 1 || disposition > 2)
         return -4;
     next = in->state;
-    if (!sf_r20_pointer_answer(&next, event, &a))
+    if (!sf_r21_state_answer(&next, event, &a))
         return -1;
     r.header = (struct sophia_sf_header){SOPHIA_SF_ACTION_ACK, a.grant_connection_epoch, 1, 0};
     r.value.action_ack = (struct sophia_sf_action_ack){
@@ -94,7 +94,7 @@ int sf_r22_input_answer(struct sf_r22_input *in, struct sf_r22_streams *s, uint6
         a.presentation_epoch,    a.interaction_generation, a.allocation_id,
         a.allocation_generation, a.target_id,              a.target_generation,
         a.action_id,             a.event_id,               disposition};
-    if (sophia_sf_encode(out, room, &r, written))
+    if (sf_r21_action_ack_encode(out, room, &in->state.limits, &r, written))
         return -4;
     sf_put((uint8_t *)out + 16, 0, 8); /* the queue gives its number */
     in->state = next;
@@ -136,6 +136,29 @@ int sf_r22_input_activate(struct sf_r22_input *in, struct sf_r22_streams *s, uin
     return 0;
 }
 
+int sf_r22_input_names(struct sf_r22_input *in, struct sf_r22_streams *s,
+                       const char *const *names, size_t count, void *out, size_t room,
+                       size_t *written)
+{
+    struct sf_r21_numbers next;
+    struct sf_r21_openings v = {0};
+    if (!in || !s || !out || !written || !in->state.limits.max_named_openings ||
+        sf_r21_numbers_list(&in->names, names, count, &v))
+        return -4;
+    next = in->names;
+    v.header = (struct sophia_sf_header){SF_R21_NAMED_OPENINGS,
+                                         s->limits.base.base.grant_connection_epoch, 1, 0};
+    v.transaction = s->last_transaction + 1;
+    v.grant_content_epoch = s->limits.base.base.grant_content_epoch;
+    if (sf_r21_numbers_accept(&next, &v) ||
+        sf_r21_openings_encode(out, room, SF_R21_OPENINGS, &v, written))
+        return -4;
+    sf_put((uint8_t *)out + 16, 0, 8);
+    in->names = next;
+    s->last_transaction++;
+    return 0;
+}
+
 int sf_r22_input_ack(struct sf_r22_input *in, struct sf_r22_streams *s, void *out, size_t room,
                      size_t *written)
 {
@@ -143,13 +166,13 @@ int sf_r22_input_ack(struct sf_r22_input *in, struct sf_r22_streams *s, void *ou
     struct sf_r20_pointer ack;
     if (!in || !s || !out || !written)
         return -4;
-    next = in->state;
+    next = in->state.pointer;
     if (!sf_r20_pointer_ack(&next, s->last_transaction + 1, 1, &ack))
         return -1;
     if (sf_r20_pointer_encode(out, room, &ack, written))
         return -4;
     sf_put((uint8_t *)out + 16, 0, 8);
-    in->state = next;
+    in->state.pointer = next;
     s->last_transaction++;
     return 0;
 }

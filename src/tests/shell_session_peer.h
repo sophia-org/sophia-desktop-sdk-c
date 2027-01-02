@@ -202,9 +202,9 @@ static inline void peer_submitted(struct peer *p, uint64_t id, uint16_t kind)
     struct sophia_sf_record r = {0};
     r.header.kind = SOPHIA_SF_SUBMITTED;
     r.value.submitted.submission_id = id;
-    r.value.submitted.candidate_kind = kind == 283 ? SOPHIA_SF_ACTION_ACK : kind;
+    r.value.submitted.candidate_kind = kind >= 283 ? SOPHIA_SF_ACTION_ACK : kind;
     peer_record(p, &r);
-    if (kind == 283) /* PointerAck, which the older codec does not know */
+    if (kind >= 283) /* from PointerAck on the older codec knows none */
         peer_put(p->journal + p->journal_used - 8, kind, 2);
     p->accepted_sequence = p->sequence;
 }

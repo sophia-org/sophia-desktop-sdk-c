@@ -130,8 +130,14 @@ static int check_tickets(struct bars *b)
 }
 
 /* Returns 1 when the answer must wait for room. */
+/* What a key or a command may open here. */
+static const char *const opening = "popout";
+
 static int action(struct bars *b, const struct sophia_sf_action *a)
 {
+    const char *const name = a->kind == SOPHIA_OB_ACTION_OPENING
+                                 ? sophia_ob_opening_name(b->px, a->action_id)
+                                 : NULL;
     struct sophia_ob_stream v;
     struct sophia_ob_target t;
     uint32_t i = 0;
@@ -146,9 +152,10 @@ static int action(struct bars *b, const struct sophia_sf_action *a)
             known = sophia_ob_held(b->px, b->bar[i].binding, BAR, &t) &&
                     sophia_ob_get_stream(b->px, b->bar[i].binding, &v) && v.shown[0].id &&
                     t.allocation_id == a->allocation_id &&
-                    t.allocation_generation == a->allocation_generation && a->kind == 1 &&
-                    (a->target_id == 1 || a->target_id == 2) && a->target_generation == 1 &&
-                    a->action_id == a->target_id;
+                    t.allocation_generation == a->allocation_generation &&
+                    (name ? !strcmp(name, opening)
+                          : a->kind == 1 && (a->target_id == 1 || a->target_id == 2) &&
+                                a->target_generation == 1 && a->action_id == a->target_id);
         }
     sent = sophia_ob_answer(b->px, a->event_id, known, &ticket);
     if (sent == SOPHIA_9P_AGAIN) /* a cancel has crossed */
@@ -161,6 +168,14 @@ static int action(struct bars *b, const struct sophia_sf_action *a)
     if (a->kind == 2) {
         b->popout.closing = 1;
         line("r22 dismiss %llu\n", (unsigned long long)a->output_id);
+        return 0;
+    }
+    if (name) {
+        line("r22 opening %llu\n", (unsigned long long)a->output_id);
+        if ((b->popout.allocation || b->popout.request) && !b->popout.closing)
+            b->popout.closing = 1;
+        else
+            b->wish = i;
         return 0;
     }
     line("r22 action %llu %llu\n", (unsigned long long)a->output_id,
@@ -414,6 +429,7 @@ static int ask_popout(struct bars *b)
     r = request(b, &want, 0, &b->popout.request);
     if (r > 0) {
         b->popout.binding = v->binding;
+        b->popout.closing = 0; /* of one that was never granted */
         b->wish = 0;
     }
     return r;
@@ -598,6 +614,15 @@ int bars_step(struct bars *b)
     for (i = 0; i < SOPHIA_OB_MAX_SOURCES; i++)
         if (b->bar[i].retry_at && b->now_ms >= b->bar[i].retry_at)
             b->bar[i].retry_at = b->bar[i].patient = 0;
+    if (!b->named) {
+        uint64_t ticket;
+        r = sophia_ob_openings(b->px, &opening, 1, &ticket);
+        b->named = r == SOPHIA_9P_ARGUMENT; /* it was not asked for */
+        if (!b->named && (r = took(b, r, &ticket)) < 0)
+            return -1;
+        b->named |= r > 0;
+        r = 0;
+    }
     while (!sophia_ss_event(b->session, &e) && !(r = event(b, e)))
         if (sophia_ss_consume(b->session))
             return 0; /* the session has ended, and the caller sees why */

@@ -405,17 +405,20 @@ check-output-bar-install: all
 	install -m 644 examples/bars/main.c examples/bars/bars.c examples/bars/bars.h src/tests/output_bar_outside_test.cc "$(STAGE)/"
 	cd "$(STAGE)" && $(CC) -std=c99 -pedantic $(OUTSIDE) main.c bars.c $(OUTSIDE_LIBS) -o bars
 	cd "$(STAGE)" && $(CC) -std=c99 -pedantic $(OUTSIDE) -DBARS_POINTER main.c bars.c $(OUTSIDE_LIBS) -o bars-pointer
+	cd "$(STAGE)" && $(CC) -std=c99 -pedantic $(OUTSIDE) -DBARS_OPENINGS main.c bars.c $(OUTSIDE_LIBS) -o bars-openings
 	cd "$(STAGE)" && $(CXX) -std=c++17 $(OUTSIDE) output_bar_outside_test.cc $(OUTSIDE_LIBS) -o outside
 	cd "$(STAGE)" && $(CXX) -std=c++17 -Wall -Wextra -Werror -I"$(CURDIR)/src" -I"$(CURDIR)/src/output_bar" -DSOPHIA_OUTPUT_BAR output_bar_outside_test.cc $(OUTSIDE_LIBS) -o inside
 	cd "$(STAGE)" && ./outside > outside.txt && ./inside > inside.txt && cmp outside.txt inside.txt && cat outside.txt
-# The fixed trial, at each mask.
+# The fixed trial, at each offer.
 BARS = examples/bars/main.c examples/bars/bars.c
 .PHONY: bars
-bars: $(BUILD)/sophia-bars-c $(BUILD)/sophia-bars-pointer-c
+bars: $(BUILD)/sophia-bars-c $(BUILD)/sophia-bars-pointer-c $(BUILD)/sophia-bars-openings-c
 $(BUILD)/sophia-bars-c: $(BARS) examples/bars/bars.h $(LIBRARIES)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(BARS) -L$(BUILD) -lsophia-desktop -lsophia-9p $(LDFLAGS) $(LDLIBS) -o $@
 $(BUILD)/sophia-bars-pointer-c: $(BARS) examples/bars/bars.h $(LIBRARIES)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -DBARS_POINTER $(BARS) -L$(BUILD) -lsophia-desktop -lsophia-9p $(LDFLAGS) $(LDLIBS) -o $@
+$(BUILD)/sophia-bars-openings-c: $(BARS) examples/bars/bars.h $(LIBRARIES)
+	$(CC) $(CPPFLAGS) $(CFLAGS) -DBARS_OPENINGS $(BARS) -L$(BUILD) -lsophia-desktop -lsophia-9p $(LDFLAGS) $(LDLIBS) -o $@
 $(BUILD)/r22_bars_test: src/tests/r22_bars_test.c src/tests/r22_session_test.c src/tests/shell_session_peer.h src/tests/shell_r22_bars.tsv examples/bars/bars.c examples/bars/bars.h $(LIBRARIES)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -UNDEBUG $< examples/bars/bars.c -L$(BUILD) -lsophia-desktop -lsophia-9p -o $@
 $(BUILD)/r22_change_test: src/tests/r22_change_test.c src/tests/r22_bars_test.c src/tests/r22_session_test.c src/tests/shell_session_peer.h src/tests/shell_r22_bars.tsv examples/bars/bars.c examples/bars/bars.h $(LIBRARIES)
