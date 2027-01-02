@@ -1,0 +1,47 @@
+# Traces of a key lease beside pointer state and an opening on one revision 21 connection. The columns and the older steps are those of shell_r21_traces.tsv. keys_granted is 1 with POPOUT_KEYS, except in a row named denied-.
+# b Begin by a click, B Begin with target 0 0, J Begin after a resize: event id, then the lease. i input, r repeated input, f End: event id, lease, then the sequence or last_sequence.
+# y next key lease ack: its lease and sequence, or -. v whether the allocation id holds the keys: 1 or 0.
+# m click and M hover on A after a resize, which raised its allocation's generation. R at the end is A after that resize.
+click-starts	0x340000000	4	h1+ p2+ e3+ c4+ b5:1+ a4=c i6:1:1+ i7:1:2+ y0=1:2 y0=- f8:1:2+ y0=-	A-
+opening-starts	0x340000000	4	o1+ a1=o B2:1+ i3:1:1+ y0=1:1 f4:1:1+	--
+no-target-needs-openings	0x200000000	4	B1:1! b1:1+ i2:1:1+	--
+without-openings-or-pointer	0x200000000	4	c1+ b2:1+ a1=c i3:1:1+ y0=1:1 f4:1:1+	--
+denied-every-event	0x3c0000000	4	b1:1! B1:1! i1:1:1! f1:1:0! y0=- v16=0 c1+ a1=c	--
+keys-not-selected	0x1c0000000	4	b1:1! i1:1:1! f1:1:0! h1+	A-
+second-begin-while-held	0x340000000	4	b1:1+ b2:2! b2:1! i2:1:1+ y0=1:1	--
+lease-number-rises	0x340000000	4	b1:2+ f2:2:0+ b3:1! b3:2! b3:3+ v16=1	--
+lease-number-may-skip	0x340000000	4	b1:4+ f2:4:0+ b3:9+ i4:9:1+ y0=9:1	--
+input-without-lease	0x340000000	4	i1:1:1! f1:1:0! b1:1+ i2:1:1+	--
+input-after-end	0x340000000	4	b1:1+ i2:1:1+ f3:1:1+ i4:1:2! f4:1:1! v16=0 b4:2+ i5:1:2! f5:1:1! i5:2:2+	--
+input-of-another-lease	0x340000000	4	b1:5+ i2:4:1! i2:6:1! f2:4:0! f2:6:0! i2:5:1+	--
+input-gap	0x340000000	4	b1:1+ i2:1:2! i2:1:1+ i3:1:3! i3:1:2+ y0=1:2	--
+input-twice	0x340000000	4	b1:1+ i2:1:1+ i2:1:1! i3:1:1! i3:1:2+	--
+input-again-after-ack	0x340000000	4	b1:1+ i2:1:1+ y0=1:1 i3:1:1! y0=- i3:1:2+ y0=1:2	--
+sequences-go-on	0x340000000	4	b1:1+ i2:1:1+ i3:1:2+ f4:1:2+ b5:2+ i6:2:1! i6:2:3+ y0=2:3 f7:2:3+	--
+end-settles	0x340000000	4	b1:1+ i2:1:1+ i3:1:2+ f4:1:2+ y0=- b5:2+ y0=- i6:2:3+ y0=2:3	--
+end-after-part-was-acknowledged	0x340000000	4	b1:1+ i2:1:1+ y0=1:1 i3:1:2+ f4:1:2+ y0=-	--
+end-names-the-last-input	0x340000000	4	b1:1+ i2:1:1+ f3:1:0! f3:1:2! f3:1:1+	--
+end-without-any-input	0x340000000	4	b1:1+ f2:1:1! f2:1:0+	--
+end-after-an-empty-lease	0x340000000	4	b1:1+ i2:1:1+ f3:1:1+ b4:2+ f5:2:0! f5:2:1+ b6:3+ i7:3:2+	--
+one-repeat	0x340000000	4	b1:1+ i2:1:1+ r3:1:2+ r4:1:3! i4:1:3+ r5:1:4! y0=1:3 r5:1:4+ r6:1:5! y0=1:4 r6:1:5+	--
+end-settles-a-repeat	0x340000000	4	b1:1+ i2:1:1+ r3:1:2+ f4:1:2+ b5:2+ i6:2:3+ r7:2:4+	--
+repeat-first-in-a-lease	0x340000000	4	b1:1+ r2:1:1+ y0=1:1	--
+32-inputs	0x340000000	4	b1:1+ i2:1:1+ i3:1:2+ i4:1:3+ i5:1:4+ i6:1:5+ i7:1:6+ i8:1:7+ i9:1:8+ i10:1:9+ i11:1:10+ i12:1:11+ i13:1:12+ i14:1:13+ i15:1:14+ i16:1:15+ i17:1:16+ i18:1:17+ i19:1:18+ i20:1:19+ i21:1:20+ i22:1:21+ i23:1:22+ i24:1:23+ i25:1:24+ i26:1:25+ i27:1:26+ i28:1:27+ i29:1:28+ i30:1:29+ i31:1:30+ i32:1:31+ i33:1:32+ i34:1:33! r34:1:33! y0=1:32 i34:1:33+ y0=1:33	--
+32-inputs-after-some-acks	0x340000000	4	b1:1+ i2:1:1+ i3:1:2+ y0=1:2 i4:1:3+ i5:1:4+ i6:1:5+ i7:1:6+ i8:1:7+ i9:1:8+ i10:1:9+ i11:1:10+ i12:1:11+ i13:1:12+ i14:1:13+ i15:1:14+ i16:1:15+ i17:1:16+ i18:1:17+ i19:1:18+ i20:1:19+ i21:1:20+ i22:1:21+ i23:1:22+ i24:1:23+ i25:1:24+ i26:1:25+ i27:1:26+ i28:1:27+ i29:1:28+ i30:1:29+ i31:1:30+ i32:1:31+ i33:1:32+ i34:1:33+ i35:1:34+ i36:1:35! f36:1:34+	--
+end-settles-32-inputs	0x340000000	4	b1:1+ i2:1:1+ i3:1:2+ i4:1:3+ i5:1:4+ i6:1:5+ i7:1:6+ i8:1:7+ i9:1:8+ i10:1:9+ i11:1:10+ i12:1:11+ i13:1:12+ i14:1:13+ i15:1:14+ i16:1:15+ i17:1:16+ i18:1:17+ i19:1:18+ i20:1:19+ i21:1:20+ i22:1:21+ i23:1:22+ i24:1:23+ i25:1:24+ i26:1:25+ i27:1:26+ i28:1:27+ i29:1:28+ i30:1:29+ i31:1:30+ i32:1:31+ i33:1:32+ f34:1:32+ b35:2+ i36:2:33+ i37:2:34+ i38:2:35+ i39:2:36+ i40:2:37+ i41:2:38+ i42:2:39+ i43:2:40+ i44:2:41+ i45:2:42+ i46:2:43+ i47:2:44+ i48:2:45+ i49:2:46+ i50:2:47+ i51:2:48+ i52:2:49+ i53:2:50+ i54:2:51+ i55:2:52+ i56:2:53+ i57:2:54+ i58:2:55+ i59:2:56+ i60:2:57+ i61:2:58+ i62:2:59+ i63:2:60+ i64:2:61+ i65:2:62+ i66:2:63+ i67:2:64+ i68:2:65! y0=2:64	--
+inputs-take-no-action-place	0x340000000	1	b1:1+ i2:1:1+ i3:1:2+ i4:1:3+ i5:1:4+ i6:1:5+ i7:1:6+ i8:1:7+ i9:1:8+ c10+ c11! i11:1:9+ a10=c y0=1:9	--
+actions-leave-the-lease-room	0x340000000	1	c1+ b2:1+ i3:1:1+ f4:1:1+ a1=c	--
+one-event-counter	0x340000000	4	b5:1+ c4! c5! h5! o5! i5:1:1! i6:1:1+ h6! h7+ f7:1:1! f8:1:1+ o8! o9+ a9=o	A-
+event-ids-may-skip	0x340000000	4	c3+ b7:1+ i20:1:1+ f31:1:1+ c40+	--
+refused-event-takes-no-id	0x340000000	4	b1:1+ i9:1:2! i2:1:1+ f9:2:1! f3:1:1+ b9:1! b4:2+	--
+cancel-with-a-lease-event-id	0x340000000	4	c1+ b2:1+ i3:1:1+ x2c~ x3c~ x4c! x1c+ i4:1:2+	--
+answer-with-a-lease-event-id	0x340000000	4	c1+ b2:1+ a2=- a1=c v16=1	--
+opening-while-held	0x340000000	4	b1:1+ o2+ i3:1:1+ O4! a2=o i4:1:2+ y0=1:2	--
+opening-stays-pending-at-end	0x340000000	4	b1:1+ o2+ f3:1:0+ O4! x2o+ O4+ a4=O	--
+hover-and-press-go-on	0x340000000	4	h1+ b2:1+ p3+ i4:1:1+ G5+ f6:1:1+ g7+ e8+ k0=1 k0=2 k0=- y0=-	A-
+lease-during-press	0x340000000	4	h1+ p2+ b3:1+ i4:1:1+	AA
+two-kinds-of-ack	0x340000000	4	h1+ b2:1+ i3:1:1+ k0=1 y0=1:1 k0=- y0=-	A-
+escape-with-pointer	0x340000000	4	h1+ c2+ b3:1+ i4:1:1+ f5:1:1+ n6+ d7+ a7=d a2=c	--
+click-while-held	0x340000000	4	b1:1+ c2+ a2=c i3:1:1+ v16=1	--
+resize-keeps-the-lease	0x340000000	4	h1+ c2+ b3:1+ i4:1:1+ v16=1 n5+ M6+ m7+ a7=m i8:1:2+ v16=1 v17=0 y0=1:2 f9:1:2+ v16=0 J10:2+ v16=1	R-
+every-extension	0x3c0000000	4	h1+ o2+ a2=o B3:1+ i4:1:1+ r5:1:2+ y0=1:2 f6:1:2+ c7+ b8:2+ i9:2:3+ y0=2:3 a7=c	A-

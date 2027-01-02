@@ -1,0 +1,51 @@
+# Traces of a revision 21 client that holds pointer state and an opening. The extensions and the places for actions, then steps in order, then hover and press at the end: A, B or -.
+# A step is a letter, an event id and the outcome: + accepted, ! refused with the state unchanged, ~ a cancel that finds nothing, =x the answer.
+# o O opening number 1 or 2; c C click on A or B; s secondary click on A; d dismissal; x cancel of the action named by the last letter; a answer: the action returned, or -
+# h H hover over A or B; n hover ends; p press on A; e release inside; G drag value; g last drag value; t wheel step on A; k next pointer ack: its kind, or -
+opening-without-hover	0x140000000	4	o1+ a1=o a1=-	--
+opening-under-hover	0x140000000	4	h1+ o2+ a2=o	A-
+opening-cancelled-under-hover	0x140000000	4	h1+ o2+ x2o+	A-
+opening-after-hover-ended	0x140000000	4	h1+ n2+ o3+ a3=o	--
+hover-moves-under-opening	0x140000000	4	h1+ o2+ H3+ C4+ a2=o a4=C	B-
+opening-during-press	0x140000000	4	h1+ p2+ o3+ e4+ a3=o c5+ a5=c	A-
+opening-leaves-press-held	0x140000000	4	h1+ p2+ o3+ a3=o	AA
+opening-cancelled-leaves-press-held	0x140000000	4	h1+ p2+ o3+ x3o+	AA
+opening-during-drag	0x140000000	4	h1+ p2+ G3+ o4+ e5! g5+ e6+ a4=o k0=1 k0=2 k0=-	A-
+opening-between-steps	0x140000000	4	h1+ t2+ o3+ t4+ a3=o k0=1 k0=3 k0=-	A-
+opening-owes-no-pointer-ack	0x140000000	4	o1+ k0=- a1=o k0=-	--
+hover-still-guards-clicks	0x140000000	4	h1+ o2+ C3! c3+ a2=o a3=c	A-
+click-while-opening-pending	0x140000000	4	o1+ c2+ a1=o a2=c	--
+answers-in-any-order	0x140000000	4	o1+ c2+ c3+ a3=c a1=o a2=c	--
+dismissal-beside-opening	0x140000000	4	d1+ o2+ x1d+ a2=o a1=-	--
+secondary-beside-opening	0x140000000	4	h1+ o2+ s3+ a3=s a2=o	A-
+second-opening-while-pending	0x140000000	4	o1+ O2! a1=o O2+ a2=O	--
+second-opening-after-cancel	0x140000000	4	o1+ x1o+ O2+ a2=O	--
+opening-again-after-answer	0x140000000	4	o1+ a1=o o2+ a1=- a2=o	--
+cancelled-once	0x140000000	4	o1+ x1o+ x1o~ a1=-	--
+answered-once	0x140000000	4	o1+ a1=o a1=- x1o~ x1o~	--
+stale-cancel-keeps-later-click	0x140000000	4	o1+ a1=o c2+ x1o~ a2=c a2=-	--
+second-cancel-keeps-later-click	0x140000000	4	o1+ x1o+ c2+ x1o~ a2=c	--
+stale-answer-keeps-later-click	0x140000000	4	o1+ a1=o c2+ a1=- a2=c	--
+answer-after-cancel-keeps-later-click	0x140000000	4	o1+ x1o+ c2+ a1=- a2=c	--
+cancel-with-the-click-id	0x140000000	4	o1+ a1=o c2+ x2o! a2=c	--
+stale-cancel-keeps-later-opening	0x140000000	4	o1+ a1=o O2+ x1o~ O3! a2=O	--
+stale-answer-keeps-later-opening	0x140000000	4	o1+ x1o+ O2+ a1=- O3! a2=O	--
+cancel-with-the-later-opening-id	0x140000000	4	o1+ a1=o O2+ x2o! O3! a2=O	--
+cancel-as-a-click	0x140000000	4	o1+ x1c! O2! a1=o	--
+cancel-as-a-dismissal	0x140000000	4	o1+ x1d! O2! a1=o	--
+cancel-with-another-number	0x140000000	4	o1+ x1O! O2! a1=o	--
+cancel-not-yet-sent	0x140000000	4	o1+ x2o! x0o! a1=o	--
+click-cancel-keeps-opening	0x140000000	4	c1+ o2+ x1c+ O3! a2=o a1=-	--
+stale-click-cancel-keeps-opening	0x140000000	4	c1+ a1=c o2+ x1c~ O3! a2=o	--
+click-answer-keeps-opening	0x140000000	4	c1+ o2+ a1=c O3! a2=o	--
+one-event-counter	0x140000000	4	o2+ c2! c1! h1! h2! c3+ a3=c a2=o	--
+opening-with-a-used-event-id	0x140000000	4	h2+ o2! o1! o3+ a3=o	A-
+cancelled-event-id-stays-used	0x140000000	4	o5+ x5o+ c5! o5! c6+ a6=c	--
+opening-takes-a-place	0x140000000	1	o1+ c2! x1o+ c2+ a2=c	--
+opening-finds-no-place	0x140000000	1	c1+ o2! a1=c o2+ a2=o	--
+refused-opening-is-not-pending	0x140000000	2	c1+ c2+ o3! a1=c o3+ a3=o a2=c	--
+places-are-shared	0x140000000	2	c1+ o2+ c3! a1=c c3+ d4! a2=o a3=c	--
+openings-only	0x100000000	4	o1+ c2+ d3+ h4! s4! a1=o a2=c a3=d	--
+pointer-only	0x40000000	4	h1+ o2! c2+ a2=c	A-
+keys-only	0x200000000	4	o1! c1+ a1=c	--
+every-extension	0x3c0000000	4	h1+ o2+ s3+ x2o+ a3=s	A-

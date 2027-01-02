@@ -1066,8 +1066,43 @@ ids follow a move to another output. No session calls this code.
 The [shell draft](../spec/sophia-shell-r21.md) describes named openings
 and keyboard input in a popout. The [admin draft](../spec/sophia-admin-files-v2.md)
 describes requests for a named opening. Their layouts and golden tables
-are included for review. This SDK implements neither draft. It does not
-offer shell revision 21 or issue admin version 2 commands.
+are included for review.
+
+Of the shell draft, this SDK has only private codecs for selection, the
+312-byte Limits object, the 136-byte `AllocationRequest`, `NamedOpenings`, the
+`Action` of kind 5, `ActionAck`, the four key lease records and the
+`TAKES_KEYS` flag of a commit. They cover all sixteen sets of `TARGET_POINTER`,
+`CONTENT_OVERLAY`, `NAMED_OPENINGS` and `POPOUT_KEYS`. Revision 20's codec
+checks the first 296 bytes of Limits. The request takes an overlay, role 4,
+only with `CONTENT_OVERLAY`, and a nonzero `opening_event_id` only to acquire a
+popout when both `NAMED_OPENINGS` and `POPOUT_KEYS` were selected.
+`NamedOpenings`, kind 5 and its `ActionAck`, which has an `action_id` and no
+target, need `NAMED_OPENINGS`. Another check says whether an ack answers the
+pending opening. A tracker for a client adds one pending opening to what
+revision 20 keeps of the pointer and held actions. An opening needs no hover
+and changes no pointer state. A separate check applies the rule that a number
+means one name for the whole connection. How often a list takes effect is left
+to Session. `KeyLeaseBegin`, `KeyLeaseInput` and `KeyLeaseEnd` need
+`keys_granted` in Limits, and a lease with no target also needs
+`NAMED_OPENINGS`. `KeyLeaseAck` needs only `POPOUT_KEYS`. The tracker follows
+one lease at a time: its number, the event ids it shares with pointer events
+and actions, the input sequences across leases, and what is owed an ack. The
+lease stays with its allocation id through a resize. Deadlines and stale acks
+are left to Session. `TAKES_KEYS` also needs `keys_granted`, and is refused on
+a target outside a popout or with a drag flag. Revision 20's codec checks the
+rest of the commit.
+
+The overlay's part of a commit has no codec yet. No client here can offer the
+revision, and no admin version 2 command is implemented.
+
+The codecs are in `src/r21/`. Only their tests contain them; no library does.
+`shell_r21_selection.tsv`, `shell_r21_allocations.tsv`,
+`shell_r21_openings.tsv`, `shell_r21_action_acks.tsv`,
+`shell_r21_key_leases.tsv` and `shell_r21_commits.tsv` in `src/tests/` hold
+166, 148, 168, 116, 369 and 109 cases, written without either codec and shared
+byte for byte with the Rust SDK. `shell_r21_traces.tsv` beside them has 47
+traces of the tracker and `shell_r21_lease_traces.tsv` has 43 with a lease,
+also shared.
 
 ## Shell revision 20, selection, Limits, scenes and pointer records
 
