@@ -36,7 +36,7 @@ void sf_r22_bar_opening(struct sophia_sf_client *, uint16_t kind);
 int sf_r22_bar_outputs(struct sophia_sf_client *, size_t bytes);
 /* A record to send, and the ticket of one whose submit was refused. Negative: it was an ack,
  * and nobody knows now what Session still waits for. */
-int sf_r22_bar_candidate(const uint8_t *, size_t);
+int sf_r22_bar_candidate(const struct sophia_sf_client *, const uint8_t *, size_t);
 int sf_r22_bar_refused(struct sophia_sf_client *, uint64_t ticket);
 /* src/r22/pixels.c: the next SP1O, its reply, and an event of a loan. NULL: no source. */
 int sf_r22_pixels_drive(struct sf_r22_pixels *);

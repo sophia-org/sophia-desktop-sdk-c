@@ -4,11 +4,17 @@
  *
  * The left half of a bar repaints that bar in the next of four tones. The right half opens a
  * popout below it, and a press outside closes that. If named openings were asked for, a key or a
- * command can open the popout by the name "popout", and the next one closes it. Five lines on standard error tell what
- * happened: "r22 ready OUTPUT BINDING SOURCE", "r22 action OUTPUT TARGET",
- * "r22 opening OUTPUT", "r22 dismiss OUTPUT" and "r22 popout OUTPUT". */
+ * command can open the popout by the name "popout", and the next one closes it. If the owner
+ * lets this bar take keys, the popout has one line of text to edit.
+ *
+ * Lines on standard error tell what happened: "r22 ready OUTPUT BINDING SOURCE",
+ * "r22 action OUTPUT TARGET", "r22 opening OUTPUT", "r22 dismiss OUTPUT", "r22 popout OUTPUT",
+ * and of the line "r22 keys OUTPUT", "r22 line OUTPUT CHARACTERS CARET",
+ * "r22 accept OUTPUT CHARACTERS" and "r22 keys OUTPUT end REASON". What was typed is never
+ * told. */
 #ifndef SOPHIA_EXAMPLE_BARS_H
 #define SOPHIA_EXAMPLE_BARS_H
+#include "line.h"
 #include "sophia_shell_output_bar.h"
 
 enum { BARS_HEIGHT = 24, BARS_POPOUT_WIDTH = 200, BARS_POPOUT_HEIGHT = 120 };
@@ -35,8 +41,11 @@ struct bars {
         uint64_t allocation, request;
         uint64_t binding; /* that it was asked for on: its source may have another by now */
         uint8_t painted, closing, ended, told;
+        uint8_t has_line, stale; /* stale: the line has changed since it was painted */
+        struct line line;
     } popout;
     uint32_t wish; /* the source whose bar wants the next popout, or 0 */
+    uint64_t claim; /* the opening that this popout is for, or 0 */
     uint64_t tickets[SOPHIA_SS_SLOTS];
     unsigned ticket_count;
     struct {

@@ -768,7 +768,7 @@ them. The ordinary libraries do not, and no ordinary client can select revision
 22.
 
 The codecs cover the base with any of `TARGET_POINTER`, `NAMED_OPENINGS` and
-`POPOUT_KEYS`. The installed interface offers the first two. An overlay cannot be
+`POPOUT_KEYS`. The installed interface offers all three. An overlay cannot be
 offered, and its Limits fields must be 0. Limits accepts one to three sources, and
 exactly one panel per output. Its envelope and body must name the same connection. The
 codec in `src/r21/` checks the first 312 bytes.
@@ -808,13 +808,13 @@ complete the layout of the session struct. Do not include them yourself.
 
 The header adds the opaque `struct sophia_ob` to an ordinary session. It covers the offer,
 the pixel sources, bindings, allocations, pictures, frame streams, commits, Actions, pointer
-records with their target flags and acknowledgement, named openings, and
+records with their target flags and acknowledgement, named openings, the keys of a popout, and
 `sophia_ob_activate` for an indicator. An activation follows the answer that consumed the click, once for each of the
 last 16. Session judges its deadline, and its outcome arrives as an ordinary event.
 
 The library reports and the program decides. It tries nothing again, does not wait after a
 lock and has no timer. `examples/bars` shows one policy and uses this header alone.
-`make OUTPUT_BAR=1 check-output-bar` also installs into a stage and builds the three example
+`make OUTPUT_BAR=1 check-output-bar` also installs into a stage and builds the four example
 programs and a C++ program against only that stage.
 
 The example programs have run against a real Session in a guest, with software composition,
@@ -831,7 +831,7 @@ at the offers `0x430040781` and `0x470040781`. Session answered `0x430040783` an
 
 Only scripted tests cover the programs as they are now, on the installed header, and these
 parts: a cancelled loan, a frame that Session cancels, hover, press, drag, steps,
-activation and named openings. Matrix rows m08, m09, m10, m16, m18, m22 to m24 and m26 to m28 are open.
+activation, named openings and keys. Matrix rows m08, m09, m10, m16, m18, m22 to m24 and m26 to m28 are open.
 
 The session tells `src/r22/client.c` of both feeds: each `ObjectPublished` once it is
 decoded, each open when it is requested, and each whole `Outputs` and
@@ -910,12 +910,25 @@ request for a popout is BUSY until the answer has gone. The session ends if Sess
 list, asks for a number that was never sent, or asks again before the last request is
 answered or cancelled.
 
+With `POPOUT_KEYS`, `SOPHIA_OB_WITH_KEYS`, a popout can take the keys: after a click on an area
+with `SOPHIA_OB_TAKES_KEYS`, or, with named openings too, as soon as it is shown.
+`sophia_ob_request_for_opening` claims the last opening that was answered as consumed, once.
+`sophia_ob_get_key` gives the start of a lease, each input and the end.
+`sophia_ob_ack_keys` acknowledges the inputs that the program has taken and none that still
+waits, so Session's deadline runs on for those. It waits for no picture. An input for a popout
+whose end was asked for is dropped, and counts as taken. `sophia_ob_keys_granted` says whether
+the owner allows any of this. The session ends if Session starts a lease on a bar, on an
+allocation or a candidate that never was, or sends inputs out of sequence.
+
 The session refuses every other submission and ends on any other event.
 
 `examples/bars` is the program of the fixed trial: a bar of 24 pixels on every output and
 one popout. `make OUTPUT_BAR=1 bars` builds `sophia-bars-c`, `sophia-bars-pointer-c` with
 `TARGET_POINTER`, and `sophia-bars-openings-c` with `NAMED_OPENINGS`. The last one names its
-popout `popout`: a request opens it, and the next one closes it. None takes arguments. They draw only after a grant or an input.
+popout `popout`: a request opens it, and the next one closes it. `sophia-bars-keys-c` adds
+`POPOUT_KEYS`, and its popout has one line of text to edit. The line shows each character as a
+column of bars, and standard error only its length and caret. `src/tests/shell_r22_line.tsv`
+holds its edits and pictures, shared with the Rust SDK. None takes arguments. They draw only after a grant or an input.
 `src/tests/r22_bars_test.c` plays a scripted Session against them, and
 `src/tests/shell_r22_bars.tsv` holds the pictures, shared with the Rust SDK.
 `src/tests/r22_change_test.c` plays the sequence of changing outputs: output 2 comes, goes

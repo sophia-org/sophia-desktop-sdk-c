@@ -2,7 +2,7 @@
 #define SOPHIA_R21_COMMIT_H
 /* FrameCommit of draft shell revision 21: the TAKES_KEYS flag of a target. The
  * revision 20 codec checks everything else, and still refuses an overlay.
- * Private like selection.h: no client uses it. */
+ * Private like selection.h: the client of revision 22 uses it. */
 #include "../sophia_shell_panel.h"
 #include "selection.h"
 

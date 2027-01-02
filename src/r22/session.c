@@ -72,7 +72,8 @@ int sf_r22_bar_heard(struct sophia_sf_client *c, const struct sophia_sf_record *
 /* Kinds that the older codec does not know. */
 static int later(uint64_t kind)
 {
-    return kind == SF_R20_POINTER_ACK || kind == SF_R21_NAMED_OPENINGS;
+    return kind == SF_R20_POINTER_ACK || kind == SF_R21_NAMED_OPENINGS ||
+           kind == SF_R21_KEY_LEASE_ACK;
 }
 /* Nobody knows what Session still holds after it refuses one of these. */
 static int told(uint64_t kind) { return kind == SOPHIA_SF_ACTION_ACK || later(kind); }
@@ -92,7 +93,7 @@ int sf_r22_bar_refused(struct sophia_sf_client *c, uint64_t ticket)
     return 0;
 }
 
-int sf_r22_bar_candidate(const uint8_t *b, size_t n)
+int sf_r22_bar_candidate(const struct sophia_sf_client *c, const uint8_t *b, size_t n)
 {
     struct sf_r22_allocation_request v;
     const uint64_t kind = sf_get(b + 6, 2);
@@ -100,7 +101,7 @@ int sf_r22_bar_candidate(const uint8_t *b, size_t n)
     if ((kind >= SOPHIA_SFT_OPEN && kind <= SOPHIA_SFT_COMMIT) ||
         kind == SOPHIA_SF_RESOURCE_RETIRE || kind == SOPHIA_SF_INDICATOR_ACTIVATE || told(kind))
         return 0;
-    return sf_r22_request_decode(b, n, 0, &v);
+    return sf_r22_request_decode(b, n, c->welcome.capabilities & SF_R22_EXTENSIONS, &v);
 }
 
 static int feed(uint16_t kind)
@@ -130,10 +131,18 @@ int sf_r22_bar_event(const struct sophia_sf_client *c, const uint8_t *b, size_t 
                      struct sophia_sf_record *r)
 {
     const uint16_t kind = (uint16_t)sf_get(b + 6, 2);
-    /* sf_r22_pixels_input judges it. The caller gets an Action whole and the header of a
-     * pointer record. */
+    /* sf_r22_pixels_input judges it. The caller gets an Action whole and the header of any
+     * other. */
     if (kind == SOPHIA_SF_ACTION)
         return c->have_limits ? sf_r21_action_decode(b, n, &c->r22.limits.base, r) : -1;
+    if (kind >= SF_R21_KEY_LEASE_BEGIN && kind <= SF_R21_KEY_LEASE_END) {
+        struct sf_r21_key_event v;
+        if (!c->have_limits || sf_r21_key_event_decode(b, n, &c->r22.limits.base, &v))
+            return -1;
+        memset(r, 0, sizeof(*r));
+        r->header = v.header;
+        return 0;
+    }
     if (sf_r22_input_kind(kind)) {
         struct sf_r20_pointer v;
         if (sf_r20_pointer_decode(b, n, &v))
@@ -299,7 +308,8 @@ int sf_r22_session_idle(const struct sophia_ss *s)
 }
 
 int sf_r22_session_request(struct sophia_ss *s, const struct sophia_sf_allocation_request *want,
-                           uint64_t binding_generation, uint64_t *request_id, uint64_t *ticket)
+                           uint64_t binding_generation, uint64_t opening, uint64_t *request_id,
+                           uint64_t *ticket)
 {
     struct sf_r22_requests *q;
     uint8_t b[SF_R22_REQUEST_BYTES];
@@ -311,6 +321,11 @@ int sf_r22_session_request(struct sophia_ss *s, const struct sophia_sf_allocatio
     if (!ready(s))
         return s->state == SOPHIA_SS_READY && sf_session_output_bar(&s->files) ? SOPHIA_9P_BUSY
                                                                                : SOPHIA_9P_ARGUMENT;
+    /* Session reads the answer before this, because nothing else may be on its way. */
+    if (opening && (want->operation != 1 || want->role != SF_R22_POPOUT || !s->files.r22.pixels ||
+                    !(s->files.welcome.capabilities & SF_R21_KEYS) ||
+                    s->files.r22.pixels->input.opening != opening))
+        return SOPHIA_9P_ARGUMENT;
     /* In a queue a newer publication could overtake it. Only a release may wait there. */
     if (!ss_room(s, sizeof(b)) ||
         (want->operation != 3 && (!settled(s) || !sf_r22_session_idle(s))))
@@ -324,12 +339,14 @@ int sf_r22_session_request(struct sophia_ss *s, const struct sophia_sf_allocatio
         sf_r22_pixels_keeps(s->files.r22.pixels, want->prior_id))
         return SOPHIA_9P_BUSY;
     q = &s->files.r22.requests;
-    r = sf_r22_requests_make(q, &s->files.r22.client, want, binding_generation, b);
+    r = sf_r22_requests_make(q, &s->files.r22.client, want, binding_generation, opening, b);
     if (r)
         return r == -4 ? SOPHIA_9P_ARGUMENT : SOPHIA_9P_BUSY;
     (void)ss_admit_encoded(s, b, sizeof(b), ticket); /* there is room */
     q->tickets[q->count - 1] = *ticket;
     *request_id = q->last_id;
+    if (opening)
+        s->files.r22.pixels->input.opening = 0;
     (void)ss_pump(s, 0);
     return 0;
 }

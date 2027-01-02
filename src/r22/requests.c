@@ -78,7 +78,7 @@ static void aim(struct sf_r22_allocation_request *v, const struct sf_r22_target 
 
 int sf_r22_requests_make(struct sf_r22_requests *r, const struct sf_r22_client *c,
                          const struct sophia_sf_allocation_request *want, uint64_t binding,
-                         uint8_t out[SF_R22_REQUEST_BYTES])
+                         uint64_t opening, uint8_t out[SF_R22_REQUEST_BYTES])
 {
     struct sf_r22_allocation_request v = {{0}, {0}, 0, 0};
     const struct sf_r22_target *prior = NULL, *bar = NULL;
@@ -138,12 +138,14 @@ int sf_r22_requests_make(struct sf_r22_requests *r, const struct sf_r22_client *
     v.base.grant_connection_epoch = c->connection_epoch;
     v.base.grant_content_epoch = c->content_epoch;
     v.base.allocation_request_id = r->last_id + 1;
+    v.opening_event_id = opening;
     /* The queue gives the submission its number. */
     v.header = (struct sophia_sf_header){SOPHIA_SF_ALLOCATION_REQUEST, c->connection_epoch, 1, 0};
     /* The codec knows the shape of each role and operation. */
     if (!margin_ok(r, v.base.margin_top) || !margin_ok(r, v.base.margin_right) ||
         !margin_ok(r, v.base.margin_bottom) || !margin_ok(r, v.base.margin_left) ||
-        sf_r22_request_encode(out, SF_R22_REQUEST_BYTES, 0, &v, &n))
+        sf_r22_request_encode(out, SF_R22_REQUEST_BYTES,
+                              opening ? SF_R21_OPENINGS | SF_R21_KEYS : 0, &v, &n))
         return -4;
     if (!go || r->count >= r->most)
         return -1;
@@ -152,6 +154,16 @@ int sf_r22_requests_make(struct sf_r22_requests *r, const struct sf_r22_client *
     r->tickets[r->count] = 0;
     r->open[r->count++] = v;
     return 0;
+}
+
+int sf_r22_requests_leaving(const struct sf_r22_requests *r, const struct sf_r22_client *c,
+                            uint64_t allocation)
+{
+    uint32_t i;
+    for (i = 0; i < r->count; i++)
+        if (r->open[i].base.operation == RELEASE && r->open[i].base.prior_id == allocation)
+            return 1;
+    return !held(c, allocation);
 }
 
 static uint32_t find(const struct sf_r22_requests *r, uint64_t id)

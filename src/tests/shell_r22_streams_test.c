@@ -70,7 +70,7 @@ static int ask(const long long *a, uint8_t *out)
         .desired_height = (uint32_t)a[13], .margin_top = (int16_t)a[14],
         .margin_right = (int16_t)a[15], .margin_bottom = (int16_t)a[16],
         .margin_left = (int16_t)a[17]};
-    return sf_r22_requests_make(&q, &c, &v, (uint64_t)a[4], out);
+    return sf_r22_requests_make(&q, &c, &v, (uint64_t)a[4], 0, out);
 }
 
 /* The events of one loan, as in shell_r22_loans_test.c. */

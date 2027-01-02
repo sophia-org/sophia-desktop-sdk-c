@@ -13,7 +13,12 @@ static int pointer(uint16_t kind)
     return kind >= SF_R20_POINTER_HOVER && kind <= SF_R20_POINTER_STEPS;
 }
 
-int sf_r22_input_kind(uint16_t kind) { return kind == SOPHIA_SF_ACTION || pointer(kind); }
+static int key(uint16_t kind) { return kind >= SF_R21_KEY_LEASE_BEGIN && kind <= SF_R21_KEY_LEASE_END; }
+
+int sf_r22_input_kind(uint16_t kind)
+{
+    return kind == SOPHIA_SF_ACTION || pointer(kind) || key(kind);
+}
 
 /* Can Session know this place? */
 static int known(const struct sf_r22_client *c, const struct sf_r22_streams *s, uint64_t output,
@@ -44,6 +49,29 @@ static const struct sf_r20_place *place(const struct sf_r20_pointer *v)
     }
 }
 
+static int key_event(struct sf_r22_input *in, const struct sf_r22_client *c,
+                     const struct sf_r22_streams *s, const void *src, size_t bytes)
+{
+    struct sf_r21_key_event v;
+    uint32_t i;
+    if (sf_r21_key_event_decode(src, bytes, &in->state.limits, &v))
+        return -1;
+    if (v.header.kind == SF_R21_KEY_LEASE_BEGIN) {
+        for (i = 0; i < c->held_count; i++)
+            if (c->held[i].allocation_id == v.value.begin.allocation_id &&
+                c->held[i].role != SF_R22_POPOUT)
+                return -1;
+        if (!known(c, s, v.value.begin.output_id, v.value.begin.output_generation,
+                   v.value.begin.candidate_generation, v.value.begin.allocation_id,
+                   v.value.begin.allocation_generation))
+            return -1;
+    }
+    if (sf_r21_state_key_event(&in->state, &v))
+        return -1;
+    in->key = v;
+    return 0;
+}
+
 int sf_r22_input_event(struct sf_r22_input *in, const struct sf_r22_client *c,
                        const struct sf_r22_streams *s, const void *src, size_t bytes)
 {
@@ -52,6 +80,8 @@ int sf_r22_input_event(struct sf_r22_input *in, const struct sf_r22_client *c,
     const struct sf_r20_place *at;
     if (!in || !c || !s || !src || bytes < SOPHIA_SF_HEADER_BYTES || c->ended)
         return -1;
+    if (key((uint16_t)sf_get((const uint8_t *)src + 6, 2)))
+        return key_event(in, c, s, src, bytes);
     if (!pointer((uint16_t)sf_get((const uint8_t *)src + 6, 2))) {
         const struct sophia_sf_action *a = &r.value.action;
         return sf_r21_action_decode(src, bytes, &in->state.limits, &r) ||
@@ -104,7 +134,8 @@ int sf_r22_input_answer(struct sf_r22_input *in, struct sf_r22_streams *s, uint6
             memmove(in->consumed, in->consumed + 1,
                     --in->consumed_count * sizeof(in->consumed[0]));
         in->consumed[in->consumed_count++] = a;
-    }
+    } else if (disposition == 1 && a.kind == SF_R21_ACTION_OPENING)
+        in->opening = event;
     return 0;
 }
 
@@ -173,6 +204,24 @@ int sf_r22_input_ack(struct sf_r22_input *in, struct sf_r22_streams *s, void *ou
         return -4;
     sf_put((uint8_t *)out + 16, 0, 8);
     in->state.pointer = next;
+    s->last_transaction++;
+    return 0;
+}
+
+int sf_r22_input_key_ack(struct sf_r22_input *in, struct sf_r22_streams *s, void *out, size_t room,
+                         size_t *written)
+{
+    struct sf_r21_state next;
+    struct sf_r21_key_ack ack;
+    if (!in || !s || !out || !written)
+        return -4;
+    next = in->state;
+    if (sf_r21_state_key_ack_through(&next, s->last_transaction + 1, 1, in->taken, &ack) != 1)
+        return -1;
+    if (sf_r21_key_ack_encode(out, room, SF_R21_KEYS, &ack, written))
+        return -4;
+    sf_put((uint8_t *)out + 16, 0, 8);
+    in->state = next;
     s->last_transaction++;
     return 0;
 }

@@ -22,6 +22,7 @@ int sf_r22_requests_init(struct sf_r22_requests *, const struct sf_r22_limits *)
  * anchor and parent_presentation_epoch. It names one thing: `binding_generation` for a new
  * bar, parent_id for a new popout, and prior_id for a change or a release. A release needs
  * no more than transaction, operation and prior_id. Everything else is filled in here.
+ * `opening` is the event of the opening that a new popout claims, or 0.
  *
  * Returns 0, -1 if it may not be asked now, or -4 for an argument that no state can make
  * valid. Neither uses up a request id. One popout may be held or asked for on the whole
@@ -29,7 +30,11 @@ int sf_r22_requests_init(struct sf_r22_requests *, const struct sf_r22_limits *)
  * changed nor released. A release asks nothing of the files or the binding. */
 int sf_r22_requests_make(struct sf_r22_requests *, const struct sf_r22_client *,
                          const struct sophia_sf_allocation_request *want,
-                         uint64_t binding_generation, uint8_t out[SF_R22_REQUEST_BYTES]);
+                         uint64_t binding_generation, uint64_t opening,
+                         uint8_t out[SF_R22_REQUEST_BYTES]);
+/* Has the end of this allocation been asked for, or is it known already? */
+int sf_r22_requests_leaving(const struct sf_r22_requests *, const struct sf_r22_client *,
+                            uint64_t allocation_id);
 /* The submit of this request was refused, so it gets no result. */
 void sf_r22_requests_refused(struct sf_r22_requests *, uint64_t request_id);
 /* An AllocationResult, envelope included, for both states. Returns 0, or -1 if it does not

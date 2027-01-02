@@ -675,7 +675,7 @@ int sophia_sf_client_submit_bytes(struct sophia_sf_client *c, const void *record
 #endif
 #ifdef SOPHIA_OUTPUT_BAR
     } else if (sf_session_output_bar(c)) {
-        if (sf_r22_bar_candidate(c->tx_storage, bytes))
+        if (sf_r22_bar_candidate(c, c->tx_storage, bytes))
             return SOPHIA_9P_INVALID;
 #endif
     } else if (kind == SOPHIA_SFT_COMMIT && sf_session_panel(c)) {

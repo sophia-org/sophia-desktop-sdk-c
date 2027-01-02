@@ -67,6 +67,10 @@ int main()
     const char *name = "popout";
     CHECK(sophia_ob_openings(bar, &name, 1, &ticket) == SOPHIA_9P_ARGUMENT);
     CHECK(!sophia_ob_opening_name(bar, 1));
+    struct sophia_ob_key key;
+    CHECK(!sophia_ob_get_key(bar, &key) && !sophia_ob_keys_granted(bar));
+    CHECK(!sophia_ob_holds_keys(bar, 1));
+    CHECK(sophia_ob_ack_keys(bar, &ticket) == SOPHIA_9P_ARGUMENT);
     CHECK(sophia_ob_activate(bar, 1, 1, &ticket) == SOPHIA_9P_ARGUMENT);
     CHECK(sophia_ob_ack(bar, &ticket) == SOPHIA_9P_ARGUMENT);
     std::printf("output bar SDK outside its tree: session %zu, client %zu bytes, %u objects\n",

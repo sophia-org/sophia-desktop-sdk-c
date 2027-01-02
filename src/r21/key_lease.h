@@ -1,7 +1,7 @@
 #ifndef SOPHIA_R21_KEY_LEASE_H
 #define SOPHIA_R21_KEY_LEASE_H
 /* POPOUT_KEYS of draft shell revision 21: the three events of a key lease and
- * the client's ack. Private like selection.h: no client uses them.
+ * the client's ack. Private like selection.h: the client of revision 22 uses them.
  *
  * Each codec checks one record by itself. That a lease number rises, that input
  * sequences have no gap and what is owed an ack are for tracker.h. */

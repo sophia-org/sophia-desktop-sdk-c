@@ -763,7 +763,7 @@ static int ask(struct rig *r, uint16_t operation, uint64_t name, uint64_t *id, u
         v.desired_width = 1920;
         v.desired_height = operation == 1 ? 32 : 48;
     }
-    return sf_r22_session_request(&r->s, &v, name, id, ticket);
+    return sf_r22_session_request(&r->s, &v, name, 0, id, ticket);
 }
 static int ask_popout(struct rig *r, uint64_t bar, uint64_t *id, uint64_t *ticket)
 {
@@ -771,7 +771,7 @@ static int ask_popout(struct rig *r, uint64_t bar, uint64_t *id, uint64_t *ticke
         .transaction = 71, .operation = 1, .role = 2, .edge = 1, .parent_id = bar,
         .parent_presentation_epoch = 5, .anchor_width = 48, .anchor_height = 32,
         .desired_width = 320, .desired_height = 200};
-    return sf_r22_session_request(&r->s, &v, 0, id, ticket);
+    return sf_r22_session_request(&r->s, &v, 0, 0, id, ticket);
 }
 /* The host's answer to a request that it holds, written at the offsets of the layout. */
 static void grant_to(uint8_t *b, const uint8_t *q, unsigned status, unsigned reason, uint64_t alloc,
@@ -852,6 +852,10 @@ static void open_ready(struct rig *r)
     if (extensions & SF_R21_OPENINGS) { /* 8 names, and one list in 1000 ms */
         peer_put(limits + 328, 8, 2);
         peer_put(limits + 336, 1000, 4);
+    }
+    if (extensions & SF_R21_KEYS) {
+        peer_put(limits + 330, 1, 2);
+        peer_put(limits + 332, extensions & SF_R21_OPENINGS ? 300 : 0, 4);
     }
     admit(r);
     r->p.welcome_override = &pointing;
@@ -1031,7 +1035,7 @@ static int popout(struct rig *r, uint32_t width, uint32_t height, uint64_t *id)
         .parent_presentation_epoch = 5, .anchor_width = 48, .anchor_height = 32,
         .desired_width = width, .desired_height = height};
     uint64_t ticket;
-    const int status = sf_r22_session_request(&r->s, &v, 0, id, &ticket);
+    const int status = sf_r22_session_request(&r->s, &v, 0, 0, id, &ticket);
     if (!status) {
         rig_run(r, 8);
         rig_ack(r);
@@ -1502,7 +1506,7 @@ static void streams(void)
     present(&r, 1, SF_R22_CHANGE_POPOUT, a);
     assert(shown(1, 0) == 1 && shown(1, 1) == 4);
     assert(ask(&r, 2, 0x61, &id, &ticket) == SOPHIA_9P_BUSY);
-    assert(!sf_r22_session_request(&r.s, &taller, 0, &id, &ticket)); /* the popout can */
+    assert(!sf_r22_session_request(&r.s, &taller, 0, 0, &id, &ticket)); /* the popout can */
     sent(&r, SOPHIA_SF_ALLOCATION_REQUEST, q);
     answer(&r, q, 2, 1, 0, 0);
     take(&r, 2, id);
@@ -1965,6 +1969,237 @@ static void openings(void)
     extensions = 0;
 }
 
+/* An event of a key lease: the popout 0x63 on output 1. `text` is for kind 1. */
+static struct sf_r21_key_event lease(unsigned kind, uint64_t number, uint64_t event)
+{
+    struct sf_r21_key_event v = {0};
+    v.header = (struct sophia_sf_header){(uint16_t)kind, PEER_EPOCH, 0, 1};
+    v.transaction = 77;
+    v.grant_content_epoch = sf_r22_session_client(px.session)->content_epoch;
+    v.lease = number;
+    v.event_id = event;
+    return v;
+}
+static void tell_key(struct rig *r, const struct sf_r21_key_event *v)
+{
+    struct sf_r21_limits limits = {0};
+    uint8_t b[512];
+    size_t n;
+    limits.keys_granted = 1;
+    limits.max_named_openings = 8;
+    assert(!sf_r21_key_event_encode(b, sizeof b, &limits, v, &n));
+    tell(r, v->header.kind, b, n);
+}
+static struct sf_r21_key_event begin(uint64_t number, uint64_t event, uint64_t alloc,
+                                     uint64_t candidate)
+{
+    const struct sf_r22_target *bar = sf_r22_session_client(px.session)->held;
+    struct sf_r21_key_event v = lease(SF_R21_KEY_LEASE_BEGIN, number, event);
+    while (bar->binding_generation != 1)
+        bar++;
+    v.value.begin.output_id = bar->output_id;
+    v.value.begin.output_generation = bar->output_generation;
+    v.value.begin.allocation_id = alloc;
+    v.value.begin.allocation_generation = 1;
+    v.value.begin.candidate_generation = candidate;
+    v.value.begin.presentation_epoch = 5;
+    v.value.begin.target_id = 3;
+    v.value.begin.target_generation = 1;
+    return v;
+}
+static struct sf_r21_key_event typed(uint64_t number, uint64_t event, uint64_t sequence)
+{
+    struct sf_r21_key_event v = lease(SF_R21_KEY_LEASE_INPUT, number, event);
+    v.value.input.sequence = sequence;
+    v.value.input.issued_mono_usec = 1;
+    v.value.input.kind = 1;
+    v.value.input.text = (struct sophia_sf_text){(const uint8_t *)"a", 1};
+    return v;
+}
+static struct sf_r21_key_event let_go(uint64_t number, uint64_t event, uint64_t sequence)
+{
+    struct sf_r21_key_event v = lease(SF_R21_KEY_LEASE_END, number, event);
+    v.value.end.reason = 6;
+    v.value.end.last_sequence = sequence;
+    return v;
+}
+/* It waits, and the caller has not looked at it. */
+static void waits(struct rig *r, struct sf_r21_key_event v)
+{
+    const struct sophia_sf_record *e;
+    unsigned i;
+    program = 1;
+    tell_key(r, &v);
+    program = 0;
+    for (i = 0; i < 8 && sophia_ss_event(&r->s, &e); i++)
+        rig_step(r);
+    assert(i < 8 && e->header.kind == v.header.kind);
+}
+static void acked(struct rig *r, uint64_t number, uint64_t sequence)
+{
+    struct sophia_ob *const bar = (struct sophia_ob *)&px;
+    static uint8_t q[512];
+    struct sf_r21_key_ack ack;
+    uint64_t ticket;
+    assert(!sophia_ob_ack_keys(bar, &ticket));
+    sent(r, SF_R21_KEY_LEASE_ACK, q);
+    assert(!sf_r21_key_ack_decode(q, SF_R21_KEY_ACK_BYTES, SF_R21_KEYS, &ack));
+    assert(ack.lease == number && ack.sequence == sequence);
+    assert(sophia_ob_ack_keys(bar, &ticket) == SOPHIA_9P_AGAIN);
+}
+static int claim(struct rig *r, uint64_t event, unsigned operation)
+{
+    const struct sophia_sf_allocation_request v = {
+        .transaction = 72, .operation = (uint16_t)operation, .role = 2, .edge = 1,
+        .parent_id = 0x61, .prior_id = operation == 1 ? 0 : 0x61,
+        .parent_presentation_epoch = 5, .anchor_width = 48, .anchor_height = 32,
+        .desired_width = 32, .desired_height = 32};
+    struct sf_r22_allocation_request got;
+    uint64_t id, ticket;
+    const int status = sophia_ob_request_for_opening((struct sophia_ob *)&px, &v, event, &id,
+                                                     &ticket);
+    if (status)
+        return status;
+    rig_run(r, 8);
+    rig_ack(r);
+    assert(!sf_r22_request_decode(r->p.staged, SF_R22_REQUEST_BYTES,
+                                  SF_R21_OPENINGS | SF_R21_KEYS, &got) &&
+           got.opening_event_id == event);
+    answer(r, r->p.staged, 2, 8, 0, 0);
+    take(r, 2, id);
+    return 0;
+}
+
+/* The Rust SDK runs the same sequences. */
+static void keys(void)
+{
+    static const char *const one[] = {"popout"};
+    struct sophia_ob *const bar = (struct sophia_ob *)&px;
+    static uint8_t q[512];
+    struct sophia_ob_key k;
+    struct sf_r21_key_event v[2];
+    struct rig r;
+    uint64_t ticket, id;
+    unsigned i;
+    assert(sophia_ob_hello_with(SOPHIA_OB_WITH_KEYS).required_capabilities ==
+           (SF_R22_BASE | SF_R21_KEYS));
+    assert(sophia_ob_hello_with(SOPHIA_OB_WITH_OPENINGS | SOPHIA_OB_WITH_KEYS)
+               .required_capabilities == (SF_R22_BASE | SF_R21_OPENINGS | SF_R21_KEYS));
+
+    /* An opening is claimed once, and after its answer. */
+    extensions = SF_R21_OPENINGS | SF_R21_KEYS;
+    show_two(&r);
+    (void)names(&r, 1, one);
+    opening(&r, 5, 1, 1, 1);
+    assert(claim(&r, 1, 1) == SOPHIA_9P_ARGUMENT);
+    assert(!sophia_ob_answer(bar, 1, 0, &ticket));
+    sent(&r, SOPHIA_SF_ACTION_ACK, q);
+    assert(claim(&r, 1, 1) == SOPHIA_9P_ARGUMENT); /* it was not taken */
+    opening(&r, 5, 1, 1, 2);
+    assert(!sophia_ob_answer(bar, 2, 1, &ticket));
+    assert(claim(&r, 2, 1) == SOPHIA_9P_BUSY);
+    sent(&r, SOPHIA_SF_ACTION_ACK, q);
+    action(&r, 1, 1, 1, 3);
+    assert(!sophia_ob_answer(bar, 3, 1, &ticket));
+    sent(&r, SOPHIA_SF_ACTION_ACK, q);
+    for (id = 0; id < 4; id++)
+        assert(id == 2 || claim(&r, id, 1) == SOPHIA_9P_ARGUMENT);
+    assert(claim(&r, 2, 2) == SOPHIA_9P_ARGUMENT); /* a change claims nothing */
+    assert(!claim(&r, 2, 1) && claim(&r, 2, 1) == SOPHIA_9P_ARGUMENT);
+    opening(&r, 5, 1, 1, 4);
+    opening(&r, 3, 1, 1, 4);
+    assert(sophia_ob_answer(bar, 4, 1, &ticket) == SOPHIA_9P_AGAIN);
+    assert(claim(&r, 4, 1) == SOPHIA_9P_ARGUMENT);
+    rig_close(&r);
+    extensions = SF_R21_OPENINGS; /* without the keys there is nothing to claim */
+    show_two(&r);
+    assert(!sophia_ob_keys_granted(bar));
+    (void)names(&r, 1, one);
+    opening(&r, 5, 1, 1, 1);
+    assert(!sophia_ob_answer(bar, 1, 1, &ticket));
+    sent(&r, SOPHIA_SF_ACTION_ACK, q);
+    assert(claim(&r, 1, 1) == SOPHIA_9P_ARGUMENT);
+    rig_close(&r);
+
+    /* An ack covers what the caller has taken and no more, and waits for no picture. */
+    extensions = SF_R21_KEYS;
+    show_two(&r);
+    assert(sophia_ob_keys_granted(bar));
+    grant_popout(&r, 0x63);
+    (void)lend(&r, &px, 0x62, 3, 1); /* Session keeps this source */
+    waits(&r, begin(1, 1, 0x63, 1));
+    assert(sophia_ob_holds_keys(bar, 0x63) && !sophia_ob_holds_keys(bar, 0x61));
+    assert(sophia_ob_get_key(bar, &k) && k.event == SOPHIA_OB_EVENT_KEYS_BEGIN && k.lease == 1 &&
+           k.allocation_id == 0x63 && k.target_id == 3);
+    assert(!sophia_ss_consume(&r.s));
+    for (i = 1; i <= 3; i++) {
+        waits(&r, typed(1, 1 + i, i));
+        assert(sophia_ob_ack_keys(bar, &ticket) == SOPHIA_9P_AGAIN); /* received, not taken */
+        assert(sophia_ob_get_key(bar, &k) && k.event == SOPHIA_OB_EVENT_KEY && k.kind == 1 &&
+               k.sequence == i && k.text_bytes == 1 && *k.text == 'a');
+        assert(!sophia_ss_consume(&r.s));
+        acked(&r, 1, i);
+    }
+    /* The end settles the rest, and the sequence goes on in the next lease. */
+    waits(&r, typed(1, 5, 4));
+    assert(sophia_ob_get_key(bar, &k) && !sophia_ss_consume(&r.s));
+    waits(&r, let_go(1, 6, 4));
+    assert(sophia_ob_ack_keys(bar, &ticket) == SOPHIA_9P_AGAIN);
+    assert(sophia_ob_get_key(bar, &k) && k.event == SOPHIA_OB_EVENT_KEYS_END && k.reason == 6);
+    assert(!sophia_ss_consume(&r.s) && !sophia_ob_holds_keys(bar, 0x63));
+    v[0] = begin(7, 7, 0x63, 2);
+    tell_key(&r, &v[0]);
+    /* Input for a popout that is to go is acknowledged and not given. */
+    assert(!ask(&r, 3, 0x63, &id, &ticket));
+    sent(&r, SOPHIA_SF_ALLOCATION_REQUEST, q);
+    waits(&r, typed(7, 8, 5));
+    assert(sophia_ob_ack_keys(bar, &ticket) == SOPHIA_9P_AGAIN);
+    assert(!sophia_ob_get_key(bar, &k) && !sophia_ss_consume(&r.s));
+    acked(&r, 7, 5);
+    waits(&r, let_go(7, 9, 5));
+    assert(sophia_ob_get_key(bar, &k) && !sophia_ss_consume(&r.s));
+    answer(&r, q, 3, 0, 0x63, 1);
+    take(&r, 3, id);
+    rig_close(&r);
+
+    /* A refused ack ends the session. */
+    show_two(&r);
+    grant_popout(&r, 0x63);
+    v[0] = begin(1, 1, 0x63, 1);
+    tell_key(&r, &v[0]);
+    waits(&r, typed(1, 2, 1));
+    assert(sophia_ob_get_key(bar, &k) && !sophia_ss_consume(&r.s));
+    r.p.policy = P_ERROR;
+    r.p.error = 22;
+    r.p.once = 1;
+    assert(!sophia_ob_ack_keys(bar, &ticket));
+    rig_run(&r, 4);
+    fails(&r);
+
+    /* A lease that Session may not send. */
+    for (i = 0; i < 9; i++) {
+        extensions = i == 8 ? SF_R20_POINTER : SF_R21_KEYS; /* the last has no grant */
+        show_two(&r);
+        grant_popout(&r, 0x63);
+        v[0] = i == 0 ? begin(1, 1, 0x61, 1)   /* a bar */
+               : i == 1 ? begin(1, 1, 0x64, 1) /* never granted */
+               : i == 2 ? begin(1, 1, 0x63, 3) /* never sent */
+               : i == 3 ? typed(1, 1, 1)       /* no lease */
+                        : begin(1, 1, 0x63, 1);
+        v[1] = i == 4 ? typed(1, 2, 2) /* a gap */
+               : i == 5 ? let_go(1, 2, 1)
+               : i == 6 ? begin(2, 2, 0x63, 1)
+                        : typed(2, 2, 1);
+        tell_key(&r, &v[0]);
+        if (i >= 4 && i < 8) {
+            assert(sophia_ss_state(&r.s) == SOPHIA_SS_READY);
+            tell_key(&r, &v[1]);
+        }
+        fails(&r);
+    }
+    extensions = 0;
+}
+
 /* Only requests go out, and it hears no record of a later slice. */
 static void reads_only(void)
 {
@@ -2037,8 +2272,9 @@ int main(void)
     input();
     indicator();
     openings();
+    keys();
     reads_only();
     older_sessions();
-    puts("revision 22 session: offer, welcome, same facts, pin, reopen, refusals, joined feeds, discovery, requests, pixels, streams, input, indicator, openings, older sessions passed");
+    puts("revision 22 session: offer, welcome, same facts, pin, reopen, refusals, joined feeds, discovery, requests, pixels, streams, input, indicator, openings, keys, older sessions passed");
     return 0;
 }

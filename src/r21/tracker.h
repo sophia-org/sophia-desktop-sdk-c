@@ -1,8 +1,8 @@
 #ifndef SOPHIA_R21_TRACKER_H
 #define SOPHIA_R21_TRACKER_H
 /* What a client keeps of pointer events, held actions, an opening and a key
- * lease at draft shell revision 21. Private like selection.h: no client uses
- * it. */
+ * lease at draft shell revision 21. Private like selection.h: the client of
+ * revision 22 uses it. */
 #include "key_lease.h"
 #include "openings.h"
 
@@ -45,4 +45,7 @@ int sf_r21_state_holds_keys(const struct sf_r21_state *state, uint64_t allocatio
  * sent: keep it until it is. The end of a lease settles its inputs. */
 int sf_r21_state_key_ack(struct sf_r21_state *state, uint64_t transaction, uint64_t submission,
                          struct sf_r21_key_ack *ack);
+/* The same for the inputs up to `taken` only. */
+int sf_r21_state_key_ack_through(struct sf_r21_state *state, uint64_t transaction,
+                                 uint64_t submission, uint64_t taken, struct sf_r21_key_ack *ack);
 #endif

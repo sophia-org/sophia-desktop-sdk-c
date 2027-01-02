@@ -371,11 +371,38 @@ int sf_r22_pixels_ack(struct sf_r22_pixels *p, uint64_t *ticket)
     return reply(p, r, b, n, ticket);
 }
 
+int sf_r22_pixels_key_ack(struct sf_r22_pixels *p, uint64_t *ticket)
+{
+    uint8_t b[ACK];
+    size_t n = 0;
+    int r = may(p, ticket, sizeof(b), 0);
+    if (r)
+        return r;
+    r = sf_r22_input_key_ack(&p->input, &p->streams, b, sizeof(b), &n);
+    return reply(p, r, b, n, ticket);
+}
+
 const struct sf_r20_pointer *sf_r22_pixels_pointer(const struct sf_r22_pixels *p)
 {
     const struct sophia_sf_client *c = live(p) ? &p->session->files : NULL;
-    return c && c->event_ready && sf_r22_input_kind(c->event.header.kind) &&
-                   c->event.header.kind != SOPHIA_SF_ACTION
+    return c && c->event_ready && c->event.header.kind >= SF_R20_POINTER_HOVER &&
+                   c->event.header.kind <= SF_R20_POINTER_STEPS
                ? &p->input.pointer
                : NULL;
+}
+
+const struct sf_r21_key_event *sf_r22_pixels_key(struct sf_r22_pixels *p)
+{
+    const struct sophia_sf_client *c = live(p) ? &p->session->files : NULL;
+    const struct sf_r21_key_event *v;
+    if (!c || !c->event_ready || c->event.header.kind < SF_R21_KEY_LEASE_BEGIN ||
+        c->event.header.kind > SF_R21_KEY_LEASE_END)
+        return NULL;
+    v = &p->input.key;
+    if (v->header.kind != SF_R21_KEY_LEASE_INPUT)
+        return v;
+    p->input.taken = v->value.input.sequence;
+    return sf_r22_requests_leaving(&c->r22.requests, &c->r22.client, p->input.state.allocation)
+               ? NULL
+               : v;
 }

@@ -46,7 +46,7 @@ static int ask(struct sf_r22_requests *r, const struct sf_r22_client *c, const l
         .desired_height = (uint32_t)a[13], .margin_top = (int16_t)a[14],
         .margin_right = (int16_t)a[15], .margin_bottom = (int16_t)a[16],
         .margin_left = (int16_t)a[17]};
-    return sf_r22_requests_make(r, c, &v, (uint64_t)a[4], out);
+    return sf_r22_requests_make(r, c, &v, (uint64_t)a[4], 0, out);
 }
 
 static unsigned table(void)
@@ -128,8 +128,8 @@ int main(void)
     uint8_t b[SF_R22_REQUEST_BYTES];
     limits.base.base.base.max_pending_allocation_requests = SF_R22_MAX_REQUESTS + 1;
     assert(sf_r22_requests_init(&r, &limits) == -4 && sf_r22_requests_init(&r, NULL) == -4);
-    assert(sf_r22_requests_make(&r, &c, NULL, 1, b) == -4);
-    assert(sf_r22_requests_make(NULL, &c, &v, 1, b) == -4);
+    assert(sf_r22_requests_make(&r, &c, NULL, 1, 0, b) == -4);
+    assert(sf_r22_requests_make(NULL, &c, &v, 1, 0, b) == -4);
     assert(sf_r22_requests_result(&r, &c, NULL, 0) == -4 && !c.ended);
     printf("revision 22 requests: %u steps passed\n", table());
     return 0;

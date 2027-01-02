@@ -2,7 +2,7 @@
 #define SOPHIA_R21_OPENINGS_H
 /* NAMED_OPENINGS of draft shell revision 21: the client's list of names, the
  * Action of kind 5 that asks for one and its ActionAck. Private like
- * selection.h: no client uses them. */
+ * selection.h: the client of revision 22 uses them. */
 #include "selection.h"
 
 #define SF_R21_NAMED_OPENINGS 284u

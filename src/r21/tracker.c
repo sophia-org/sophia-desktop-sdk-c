@@ -87,9 +87,17 @@ int sf_r21_state_holds_keys(const struct sf_r21_state *s, uint64_t allocation_id
 int sf_r21_state_key_ack(struct sf_r21_state *s, uint64_t transaction, uint64_t submission,
                          struct sf_r21_key_ack *ack)
 {
+    return sf_r21_state_key_ack_through(s, transaction, submission, UINT64_MAX, ack);
+}
+
+int sf_r21_state_key_ack_through(struct sf_r21_state *s, uint64_t transaction,
+                                 uint64_t submission, uint64_t taken, struct sf_r21_key_ack *ack)
+{
     if (!s || !transaction || !submission || !ack)
         return -4;
-    if (!s->lease || s->input == s->settled)
+    if (taken > s->input)
+        taken = s->input;
+    if (!s->lease || taken <= s->settled)
         return 0;
     memset(ack, 0, sizeof(*ack));
     ack->header.kind = SF_R21_KEY_LEASE_ACK;
@@ -98,6 +106,6 @@ int sf_r21_state_key_ack(struct sf_r21_state *s, uint64_t transaction, uint64_t 
     ack->transaction = transaction;
     ack->grant_content_epoch = s->pointer.content_epoch;
     ack->lease = s->lease;
-    ack->sequence = s->settled = s->input;
+    ack->sequence = s->settled = taken;
     return 1;
 }

@@ -39,5 +39,5 @@ int sf_r22_session_idle(const struct sophia_ss *);
  * AllocationResult with this request id, unless the ticket ends as refused. The session
  * ends on a result that does not answer what was asked, and reads SP2D after each grant. */
 int sf_r22_session_request(struct sophia_ss *, const struct sophia_sf_allocation_request *want,
-                           uint64_t binding_generation, uint64_t *request_id, uint64_t *ticket);
+                           uint64_t binding_generation, uint64_t opening, uint64_t *request_id, uint64_t *ticket);
 #endif

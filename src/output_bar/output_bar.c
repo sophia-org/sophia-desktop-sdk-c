@@ -1,6 +1,7 @@
 /* The calls of sophia_shell_output_bar.h over src/r22. They add no rule of their own. */
 #include "sophia_shell_output_bar.h"
 #include "../r22/pixels.h"
+#include "../r21/commit.h"
 #include "../r22/sources.h"
 #include <string.h>
 
@@ -36,7 +37,11 @@ typedef char same_numbers[(int)SOPHIA_OB_MAX_SOURCES == (int)SF_R22_SOURCES &&
                           (int)SOPHIA_OB_EVENT_PRESS_END == (int)SF_R20_POINTER_PRESS_END &&
                           (int)SOPHIA_OB_EVENT_DRAG == (int)SF_R20_POINTER_DRAG &&
                           (int)SOPHIA_OB_EVENT_STEPS == (int)SF_R20_POINTER_STEPS &&
-                          (int)SOPHIA_OB_ACTION_OPENING == (int)SF_R21_ACTION_OPENING
+                          (int)SOPHIA_OB_ACTION_OPENING == (int)SF_R21_ACTION_OPENING &&
+                          (int)SOPHIA_OB_TAKES_KEYS == (int)SF_R21_TAKES_KEYS &&
+                          (int)SOPHIA_OB_EVENT_KEYS_BEGIN == (int)SF_R21_KEY_LEASE_BEGIN &&
+                          (int)SOPHIA_OB_EVENT_KEY == (int)SF_R21_KEY_LEASE_INPUT &&
+                          (int)SOPHIA_OB_EVENT_KEYS_END == (int)SF_R21_KEY_LEASE_END
                       ? 1
                       : -1];
 
@@ -48,10 +53,12 @@ struct sophia_sf_negotiate sophia_ob_hello(int pointer)
 struct sophia_sf_negotiate sophia_ob_hello_with(unsigned features)
 {
     const struct sophia_sf_negotiate none = {0};
-    if (features & ~(unsigned)(SOPHIA_OB_WITH_POINTER | SOPHIA_OB_WITH_OPENINGS))
+    if (features & ~(unsigned)(SOPHIA_OB_WITH_POINTER | SOPHIA_OB_WITH_OPENINGS |
+                               SOPHIA_OB_WITH_KEYS))
         return none;
     return sf_r22_session_hello((features & SOPHIA_OB_WITH_POINTER ? SF_R20_POINTER : 0) |
-                                (features & SOPHIA_OB_WITH_OPENINGS ? SF_R21_OPENINGS : 0));
+                                (features & SOPHIA_OB_WITH_OPENINGS ? SF_R21_OPENINGS : 0) |
+                                (features & SOPHIA_OB_WITH_KEYS ? SF_R21_KEYS : 0));
 }
 
 int sophia_ob_sources_parse(const char *list, int fds[SOPHIA_OB_MAX_SOURCES])
@@ -225,7 +232,17 @@ int sophia_ob_may_ask(const struct sophia_ob *b, uint64_t binding)
 int sophia_ob_request(struct sophia_ob *b, const struct sophia_sf_allocation_request *want,
                       uint64_t binding, uint64_t *request_id, uint64_t *ticket)
 {
-    return sf_r22_session_request(b ? b->px.session : NULL, want, binding, request_id, ticket);
+    return sf_r22_session_request(b ? b->px.session : NULL, want, binding, 0, request_id,
+                                  ticket);
+}
+
+int sophia_ob_request_for_opening(struct sophia_ob *b,
+                                  const struct sophia_sf_allocation_request *want,
+                                  uint64_t event_id, uint64_t *request_id, uint64_t *ticket)
+{
+    return event_id ? sf_r22_session_request(b ? b->px.session : NULL, want, 0, event_id,
+                                             request_id, ticket)
+                    : SOPHIA_9P_ARGUMENT;
 }
 
 int sophia_ob_popout_busy(const struct sophia_ob *b)
@@ -361,4 +378,42 @@ int sophia_ob_ack(struct sophia_ob *b, uint64_t *ticket)
 int sophia_ob_activate(struct sophia_ob *b, uint64_t event_id, uint64_t snapshot, uint64_t *ticket)
 {
     return sf_r22_pixels_activate(b ? &b->px : NULL, event_id, snapshot, ticket);
+}
+
+int sophia_ob_keys_granted(const struct sophia_ob *b)
+{
+    return client(b) && b->px.input.state.limits.keys_granted;
+}
+
+int sophia_ob_holds_keys(const struct sophia_ob *b, uint64_t allocation)
+{
+    return client(b) && sf_r21_state_holds_keys(&b->px.input.state, allocation);
+}
+
+int sophia_ob_get_key(struct sophia_ob *b, struct sophia_ob_key *out)
+{
+    const struct sf_r21_key_event *v = b && out ? sf_r22_pixels_key(&b->px) : NULL;
+    if (!v)
+        return 0;
+    memset(out, 0, sizeof(*out));
+    out->event = v->header.kind;
+    out->event_id = v->event_id;
+    out->lease = v->lease;
+    if (v->header.kind == SF_R21_KEY_LEASE_BEGIN) {
+        out->allocation_id = v->value.begin.allocation_id;
+        out->target_id = v->value.begin.target_id;
+    } else if (v->header.kind == SF_R21_KEY_LEASE_INPUT) {
+        out->sequence = v->value.input.sequence;
+        out->kind = v->value.input.kind;
+        out->repeat = v->value.input.repeat;
+        out->text = (const char *)v->value.input.text.data;
+        out->text_bytes = v->value.input.text.size;
+    } else
+        out->reason = v->value.end.reason;
+    return 1;
+}
+
+int sophia_ob_ack_keys(struct sophia_ob *b, uint64_t *ticket)
+{
+    return sf_r22_pixels_key_ack(b ? &b->px : NULL, ticket);
 }

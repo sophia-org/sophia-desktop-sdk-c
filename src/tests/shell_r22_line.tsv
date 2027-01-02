@@ -1,0 +1,23 @@
+# The line in the popout of revision 22 (t536), written from the rules below and with neither program. Shared by sophia-bars-keys-c and sophia-bars-keys-rs.
+# Steps are kind:text in hex UTF-8. At most 20 characters fit and the rest is left out. A word is what has no space.
+# Picture: the popout of shell_r22_bars.tsv. Over it a box of 24 rows in the middle, 16 from each side, in palette[0]. Cells are 8 wide. Columns 1 to 6 of a character are palette[3] in row n if bit n of its code point is set. Column 0 at the caret is FFFFFF while the popout holds the keys.
+# steps, holds the keys, characters, caret, source, width, height, FNV-1a 64
+-	0	0	0	1	200	120	91258af4977e0225
+-	1	0	0	1	200	120	da513a1016eee025
+1:68c3a9	1	2	2	1	200	120	47dc93ae75549a6d
+1:68c3a9	0	2	2	2	200	120	1d593a7040570785
+1:616263 2: 1:58	1	4	3	2	200	120	a3ed53976b7929f1
+1:616263 4: 3: 7:	1	2	1	1	200	120	b62688aa1bec1821
+1:616263 2: 6:	1	2	1	3	200	120	4d1288d188cbb6a5
+1:616263 6: 6: 6: 6:	1	0	0	1	200	120	da513a1016eee025
+1:616263 4: 6: 2: 5: 7: 3:	1	3	3	1	200	120	97f4d2ea5358e345
+1:6f6e652074776f2020 16:	1	4	4	1	200	120	f4cb34fc78d98c45
+1:6f6e652074776f 16: 16:	1	0	0	1	200	120	da513a1016eee025
+1:2020 16:	1	0	0	1	200	120	da513a1016eee025
+1:6f6e652074776f 2: 2: 16:	1	6	4	1	200	120	4cb95e3f323e876d
+1:6f6e652074776f 4: 3: 14:	1	6	0	1	200	120	5cd748ab50fc9635
+1:6f6e652074776f 4: 3: 15:	1	1	1	1	200	120	6003696cb35a9445
+1:30313233343536373839616263646566 1:6768696a4b4c 1:6d	1	20	20	1	200	120	e28a6d7d3bf2dd35
+1:61 8: 11: 18: 19: 17:	1	1	1	1	200	120	8cf684b5a4facbc1
+1:e697a5e69cacf09f9982	1	3	3	1	400	240	b3f4e89fe36541d5
+1:61	1	1	1	1	30	10	5c71ee6336bb13dd

@@ -77,6 +77,11 @@ int sf_r22_pixels_names(struct sf_r22_pixels *, const char *const *names, size_t
                         uint64_t *ticket);
 /* A PointerAck for every pointer record of one kind so far. Call until AGAIN. */
 int sf_r22_pixels_ack(struct sf_r22_pixels *, uint64_t *ticket);
+/* A KeyLeaseAck for every key input that sf_r22_pixels_key has seen, or AGAIN. */
+int sf_r22_pixels_key_ack(struct sf_r22_pixels *, uint64_t *ticket);
 /* The current event if it is a pointer record, else NULL. */
 const struct sf_r20_pointer *sf_r22_pixels_pointer(const struct sf_r22_pixels *);
+/* The same for an event of a key lease. An input counts as taken from then on. NULL too if it
+ * is one for a popout whose end was asked for or is known. */
+const struct sf_r21_key_event *sf_r22_pixels_key(struct sf_r22_pixels *);
 #endif

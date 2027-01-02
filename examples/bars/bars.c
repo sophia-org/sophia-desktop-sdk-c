@@ -9,6 +9,7 @@
 
 enum { BAR = SOPHIA_OB_BAR, POPOUT = SOPHIA_OB_POPOUT };
 enum { CREATE = 1, RELEASE = 3 };
+enum { LINE = 3 }; /* the target that covers a popout with a line */
 enum { GRANTED = 1, REFUSED = 2, INVALIDATED = 4 };
 enum { ACCEPTED = 2 };
 enum { PREPARED = 1, PRESENTED = 2 };
@@ -37,12 +38,13 @@ static void line(const char *format, ...)
         return; /* nobody reads it */
 }
 
+static const uint32_t palette[3][4] = {{0x102040, 0x2060a0, 0x40a0e0, 0xa0e0ff},
+                                       {0x401020, 0xa02060, 0xe040a0, 0xffa0e0},
+                                       {0x204010, 0x60a020, 0xa0e040, 0xe0ffa0}};
+
 void bars_paint(uint8_t *to, uint32_t source, int popout, uint32_t tone, uint32_t width,
                 uint32_t height)
 {
-    static const uint32_t palette[3][4] = {{0x102040, 0x2060a0, 0x40a0e0, 0xa0e0ff},
-                                           {0x401020, 0xa02060, 0xe040a0, 0xffa0e0},
-                                           {0x204010, 0x60a020, 0xa0e040, 0xe0ffa0}};
     uint32_t x, y;
     for (y = 0; y < height; y++)
         for (x = 0; x < width; x++, to += 4) {
@@ -129,10 +131,10 @@ static int check_tickets(struct bars *b)
     return 0;
 }
 
-/* Returns 1 when the answer must wait for room. */
 /* What a key or a command may open here. */
 static const char *const opening = "popout";
 
+/* Returns 1 when the answer must wait for room. */
 static int action(struct bars *b, const struct sophia_sf_action *a)
 {
     const char *const name = a->kind == SOPHIA_OB_ACTION_OPENING
@@ -142,7 +144,9 @@ static int action(struct bars *b, const struct sophia_sf_action *a)
     struct sophia_ob_target t;
     uint32_t i = 0;
     uint64_t ticket;
-    int known = 0, sent;
+    const int in_line = a->kind == 1 && a->target_id == LINE && b->popout.has_line &&
+                        b->popout.allocation && b->popout.allocation == a->allocation_id;
+    int known = in_line, sent;
     if (a->kind == 3) /* Session withdrew it. */
         return 0;
     if (a->kind == 2)
@@ -174,12 +178,17 @@ static int action(struct bars *b, const struct sophia_sf_action *a)
         line("r22 opening %llu\n", (unsigned long long)a->output_id);
         if ((b->popout.allocation || b->popout.request) && !b->popout.closing)
             b->popout.closing = 1;
-        else
+        else {
             b->wish = i;
+            /* A release before it would end the claim. */
+            b->claim = b->popout.allocation || b->popout.request ? 0 : a->event_id;
+        }
         return 0;
     }
     line("r22 action %llu %llu\n", (unsigned long long)a->output_id,
          (unsigned long long)a->target_id);
+    if (in_line) /* the keys come with their own event */
+        return 0;
     if (b->bar[i - 1].retry_at && !b->bar[i - 1].patient) {
         b->bar[i - 1].retry_at = 0;
         b->bar[i - 1].hurried = 1;
@@ -189,9 +198,37 @@ static int action(struct bars *b, const struct sophia_sf_action *a)
         b->bar[i - 1].owed = 0;
         if (b->bar[i - 1].cancelled >= TRIES)
             b->bar[i - 1].cancelled = TRIES - 1;
-    } else if ((!b->popout.allocation && !b->popout.request) || b->popout.closing)
+    } else if ((!b->popout.allocation && !b->popout.request) || b->popout.closing) {
         b->wish = i;
+        b->claim = 0;
+    }
     return 0;
+}
+
+/* An event of a key lease. What was typed is never told, only how long the line is now. */
+static void key(struct bars *b)
+{
+    const uint32_t i = with_binding(b, b->popout.binding);
+    const unsigned long long output = i ? b->bar[i - 1].output : 0;
+    struct line *v = &b->popout.line;
+    struct sophia_ob_key k;
+    if (!sophia_ob_get_key(b->px, &k) || b->popout.closing || !b->popout.has_line)
+        return;
+    if (k.event == SOPHIA_OB_EVENT_KEYS_BEGIN) {
+        v->keys = 1;
+        line("r22 keys %llu\n", output);
+    } else if (k.event == SOPHIA_OB_EVENT_KEYS_END) {
+        v->keys = 0;
+        line("r22 keys %llu end %u\n", output, k.reason);
+    } else if (k.kind == SOPHIA_OB_KEY_ACCEPT) {
+        b->popout.closing = 1;
+        line("r22 accept %llu %u\n", output, v->count);
+        return;
+    } else if (!line_edit(v, k.kind, k.text, k.text_bytes))
+        return;
+    else
+        line("r22 line %llu %u %u\n", output, v->count, v->caret);
+    b->popout.stale = 1;
 }
 
 static int allocated(struct bars *b, const struct sophia_sf_allocation_result *a)
@@ -328,6 +365,11 @@ static int event(struct bars *b, const struct sophia_sf_record *e)
         return status(b, &e->value.resource_status);
     case SOPHIA_SF_ACTION:
         return action(b, &e->value.action);
+    case SOPHIA_OB_EVENT_KEYS_BEGIN:
+    case SOPHIA_OB_EVENT_KEY:
+    case SOPHIA_OB_EVENT_KEYS_END:
+        key(b);
+        return 0;
     case SOPHIA_SFT_OUTCOME:
         return outcome(b, &e->value.frame.outcome);
     case SOPHIA_SFT_REFUSED:
@@ -378,11 +420,14 @@ static int fetch(struct bars *b)
 }
 
 static int request(struct bars *b, const struct sophia_sf_allocation_request *want,
-                   uint64_t binding, uint64_t *id)
+                   uint64_t binding, uint64_t claim, uint64_t *id)
 {
     uint64_t ticket, given;
-    const int r = took(b, sophia_ob_request(b->px, want, binding, &given, &ticket),
-                       &ticket);
+    const int r =
+        took(b,
+             claim ? sophia_ob_request_for_opening(b->px, want, claim, &given, &ticket)
+                   : sophia_ob_request(b->px, want, binding, &given, &ticket),
+             &ticket);
     if (r > 0)
         *id = given;
     return r;
@@ -403,7 +448,7 @@ static int ask_bar(struct bars *b, struct bars_bar *v)
     for (i = 0; outputs && i < outputs->output_count; i++)
         if (outputs->outputs[i].output_id == v->output)
             want.desired_width = outputs->outputs[i].local_width;
-    return request(b, &want, v->binding, &v->request);
+    return request(b, &want, v->binding, 0, &v->request);
 }
 
 static int ask_popout(struct bars *b)
@@ -414,6 +459,7 @@ static int ask_popout(struct bars *b)
     struct sophia_sf_allocation_request want = {
         .transaction = 1, .operation = CREATE, .role = POPOUT, .edge = 1,
         .desired_width = BARS_POPOUT_WIDTH, .desired_height = BARS_POPOUT_HEIGHT};
+    const int keys = sophia_ob_keys_granted(b->px);
     int r;
     if (!sophia_ob_held(b->px, v->binding, BAR, &t) ||
         !sophia_ob_get_stream(b->px, v->binding, &s) || !s.shown[0].id) { /* its bar has gone */
@@ -426,8 +472,9 @@ static int ask_popout(struct bars *b)
     want.parent_presentation_epoch = s.presentation_epoch;
     want.anchor_width = t.width;
     want.anchor_height = t.height;
-    r = request(b, &want, 0, &b->popout.request);
+    r = request(b, &want, 0, keys ? b->claim : 0, &b->popout.request);
     if (r > 0) {
+        b->popout.has_line = (uint8_t)keys;
         b->popout.binding = v->binding;
         b->popout.closing = 0; /* of one that was never granted */
         b->wish = 0;
@@ -452,7 +499,7 @@ static int close_popout(struct bars *b)
     if (sophia_ob_popout_busy(b->px))
         return 0;
     if (!b->popout.ended)
-        return request(b, &want, 0, &b->popout.request);
+        return request(b, &want, 0, 0, &b->popout.request);
     memset(&b->popout, 0, sizeof(b->popout));
     return 1;
 }
@@ -468,7 +515,7 @@ static int show(struct bars *b, uint32_t source)
     const int mine = b->popout.binding == v->binding && b->popout.allocation;
     struct sophia_ob_scene scene = {.binding_generation = v->binding,
                                     .reservation_extent = v->reserve, .area_count = 2};
-    struct sophia_ob_area areas[2] = {{{0}, 0}, {{0}, 0}};
+    struct sophia_ob_area areas[3] = {{{0}, 0}, {{0}, 0}, {{0}, 0}};
     uint64_t ticket;
     uint32_t i;
     int r;
@@ -481,8 +528,8 @@ static int show(struct bars *b, uint32_t source)
     else if (!v->owed && sophia_ob_newest(b->px, t.allocation_id, &p) &&
              (!streams || !same(p.name, s.shown[0])))
         scene.change = SOPHIA_OB_SHOW_BAR;
-    else if (mine && !b->popout.closing && streams && !s.shown[1].id &&
-             sophia_ob_newest(b->px, b->popout.allocation, &p))
+    else if (mine && !b->popout.closing && streams &&
+             sophia_ob_newest(b->px, b->popout.allocation, &p) && !same(p.name, s.shown[1]))
         scene.change = SOPHIA_OB_SHOW_POPOUT;
     else
         return 0;
@@ -496,6 +543,15 @@ static int show(struct bars *b, uint32_t source)
         areas[i].target = (struct sophia_sf_content_target){
             0, 1, i + 1, 1, i + 1, i ? (int32_t)half : 0, 0,
             i ? t.width - half : half, t.height};
+    }
+    /* Every scene with the popout names it, or the keys would go. */
+    if (mine && b->popout.has_line && scene.change != SOPHIA_OB_HIDE_POPOUT &&
+        (scene.change == SOPHIA_OB_SHOW_POPOUT || s.shown[1].id) &&
+        sophia_ob_held(b->px, v->binding, POPOUT, &t)) {
+        areas[2].target = (struct sophia_sf_content_target){1, 1, LINE, 1, LINE, 0, 0, t.width,
+                                                            t.height};
+        areas[2].flags = SOPHIA_OB_TAKES_KEYS;
+        scene.area_count = 3;
     }
     scene.areas = areas;
     r = took(b, sophia_ob_commit(b->px, &scene, &ticket), &ticket);
@@ -512,8 +568,12 @@ static int draw(struct bars *b, uint32_t source)
     struct sophia_ob_stream s;
     struct sophia_ob_picture p;
     const int has_bar = sophia_ob_held(b->px, v->binding, BAR, &t);
-    const int popout = b->popout.binding == v->binding && b->popout.allocation && !b->popout.closing &&
-                       !b->popout.painted;
+    const int mine = b->popout.binding == v->binding && b->popout.allocation && !b->popout.closing;
+    /* The line again, once its last picture is on the screen. */
+    const int again = mine && b->popout.stale && sophia_ob_get_stream(b->px, v->binding, &s) &&
+                      sophia_ob_newest(b->px, b->popout.allocation, &p) &&
+                      same(p.name, s.shown[1]) && !s.next[0].id;
+    const int popout = mine && (!b->popout.painted || again);
     /* One repaint at a time, so that each of them is seen. */
     const int bar = (!v->painted && v->cancelled < TRIES &&
                      (!v->cancelled || bound(b, v->binding))) ||
@@ -538,15 +598,19 @@ static int draw(struct bars *b, uint32_t source)
                      : NULL;
         if (!pixels) /* no row in SP2D yet, or no name has come back */
             return 0;
-        if (role == POPOUT)
+        if (role == POPOUT) {
             b->popout.painted = 1;
-        else if (v->painted) {
+            b->popout.stale = 0;
+        } else if (v->painted) {
             v->tone++;
             v->repaints--;
         }
         if (role == BAR)
             v->painted = 1;
         bars_paint(pixels, source, role == POPOUT, v->tone, t.width, t.height);
+        if (role == POPOUT && b->popout.has_line)
+            line_paint(&b->popout.line, pixels, t.width, t.height, palette[source - 1][0],
+                       palette[source - 1][3]);
         v->filling = t.allocation_id;
         v->filled = (uint8_t)role;
     }
@@ -626,7 +690,15 @@ int bars_step(struct bars *b)
     while (!sophia_ss_event(b->session, &e) && !(r = event(b, e)))
         if (sophia_ss_consume(b->session))
             return 0; /* the session has ended, and the caller sees why */
-    if (r < 0 || fetch(b))
+    if (r < 0)
+        return -1;
+    { /* Before any painting: Session waits only so long for it. */
+        uint64_t ticket;
+        r = sophia_ob_ack_keys(b->px, &ticket);
+        if (r != SOPHIA_9P_AGAIN && took(b, r, &ticket) < 0)
+            return -1;
+    }
+    if (fetch(b))
         return -1;
     while ((r = advance(b)) > 0)
         ;

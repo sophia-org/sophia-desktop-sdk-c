@@ -2,8 +2,8 @@
  *
  * Session starts it as a shell component with the `bar` role, without arguments, and gives it
  * SOPHIA_LAUNCH_AUTH_FD and SOPHIA_PIXEL_SOURCE_FDS. Built only with OUTPUT_BAR=1: as it is,
- * with BARS_POINTER, which also asks for TARGET_POINTER, and with BARS_OPENINGS, which asks for
- * NAMED_OPENINGS. It ends with 0 when
+ * with BARS_POINTER, which also asks for TARGET_POINTER, with BARS_OPENINGS, which asks for
+ * NAMED_OPENINGS, and with BARS_KEYS, which asks for that and POPOUT_KEYS. It ends with 0 when
  * Session closes the connection or sends SIGTERM. */
 #define _POSIX_C_SOURCE 200809L
 #include "bars.h"
@@ -25,6 +25,8 @@ enum { MSIZE = 8192, QUEUE = 65536, OBJECTS = 65536, REPLY_MS = 5000 };
 #define FEATURES SOPHIA_OB_WITH_POINTER
 #elif defined BARS_OPENINGS
 #define FEATURES SOPHIA_OB_WITH_OPENINGS
+#elif defined BARS_KEYS
+#define FEATURES (SOPHIA_OB_WITH_OPENINGS | SOPHIA_OB_WITH_KEYS)
 #else
 #define FEATURES 0
 #endif

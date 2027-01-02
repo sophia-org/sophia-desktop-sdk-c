@@ -402,27 +402,32 @@ OUTSIDE_LIBS = -L"$(STAGE)/lib" -lsophia-desktop -lsophia-9p $(LDFLAGS) $(LDLIBS
 .PHONY: check-output-bar-install
 check-output-bar-install: all
 	$(MAKE) --no-print-directory OUTPUT_BAR=1 BUILD=$(BUILD) PREFIX="$(STAGE)" DESTDIR= install >/dev/null
-	install -m 644 examples/bars/main.c examples/bars/bars.c examples/bars/bars.h src/tests/output_bar_outside_test.cc "$(STAGE)/"
-	cd "$(STAGE)" && $(CC) -std=c99 -pedantic $(OUTSIDE) main.c bars.c $(OUTSIDE_LIBS) -o bars
-	cd "$(STAGE)" && $(CC) -std=c99 -pedantic $(OUTSIDE) -DBARS_POINTER main.c bars.c $(OUTSIDE_LIBS) -o bars-pointer
-	cd "$(STAGE)" && $(CC) -std=c99 -pedantic $(OUTSIDE) -DBARS_OPENINGS main.c bars.c $(OUTSIDE_LIBS) -o bars-openings
+	install -m 644 examples/bars/main.c examples/bars/bars.c examples/bars/bars.h examples/bars/line.c examples/bars/line.h src/tests/output_bar_outside_test.cc "$(STAGE)/"
+	cd "$(STAGE)" && $(CC) -std=c99 -pedantic $(OUTSIDE) main.c bars.c line.c $(OUTSIDE_LIBS) -o bars
+	cd "$(STAGE)" && $(CC) -std=c99 -pedantic $(OUTSIDE) -DBARS_POINTER main.c bars.c line.c $(OUTSIDE_LIBS) -o bars-pointer
+	cd "$(STAGE)" && $(CC) -std=c99 -pedantic $(OUTSIDE) -DBARS_OPENINGS main.c bars.c line.c $(OUTSIDE_LIBS) -o bars-openings
+	cd "$(STAGE)" && $(CC) -std=c99 -pedantic $(OUTSIDE) -DBARS_KEYS main.c bars.c line.c $(OUTSIDE_LIBS) -o bars-keys
 	cd "$(STAGE)" && $(CXX) -std=c++17 $(OUTSIDE) output_bar_outside_test.cc $(OUTSIDE_LIBS) -o outside
 	cd "$(STAGE)" && $(CXX) -std=c++17 -Wall -Wextra -Werror -I"$(CURDIR)/src" -I"$(CURDIR)/src/output_bar" -DSOPHIA_OUTPUT_BAR output_bar_outside_test.cc $(OUTSIDE_LIBS) -o inside
 	cd "$(STAGE)" && ./outside > outside.txt && ./inside > inside.txt && cmp outside.txt inside.txt && cat outside.txt
 # The fixed trial, at each offer.
-BARS = examples/bars/main.c examples/bars/bars.c
+BARS_PARTS = examples/bars/bars.c examples/bars/line.c
+BARS_HEADERS = examples/bars/bars.h examples/bars/line.h
+BARS = examples/bars/main.c $(BARS_PARTS)
 .PHONY: bars
-bars: $(BUILD)/sophia-bars-c $(BUILD)/sophia-bars-pointer-c $(BUILD)/sophia-bars-openings-c
-$(BUILD)/sophia-bars-c: $(BARS) examples/bars/bars.h $(LIBRARIES)
+bars: $(BUILD)/sophia-bars-c $(BUILD)/sophia-bars-pointer-c $(BUILD)/sophia-bars-openings-c $(BUILD)/sophia-bars-keys-c
+$(BUILD)/sophia-bars-c: $(BARS) $(BARS_HEADERS) $(LIBRARIES)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(BARS) -L$(BUILD) -lsophia-desktop -lsophia-9p $(LDFLAGS) $(LDLIBS) -o $@
-$(BUILD)/sophia-bars-pointer-c: $(BARS) examples/bars/bars.h $(LIBRARIES)
+$(BUILD)/sophia-bars-pointer-c: $(BARS) $(BARS_HEADERS) $(LIBRARIES)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -DBARS_POINTER $(BARS) -L$(BUILD) -lsophia-desktop -lsophia-9p $(LDFLAGS) $(LDLIBS) -o $@
-$(BUILD)/sophia-bars-openings-c: $(BARS) examples/bars/bars.h $(LIBRARIES)
+$(BUILD)/sophia-bars-openings-c: $(BARS) $(BARS_HEADERS) $(LIBRARIES)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -DBARS_OPENINGS $(BARS) -L$(BUILD) -lsophia-desktop -lsophia-9p $(LDFLAGS) $(LDLIBS) -o $@
-$(BUILD)/r22_bars_test: src/tests/r22_bars_test.c src/tests/r22_session_test.c src/tests/shell_session_peer.h src/tests/shell_r22_bars.tsv examples/bars/bars.c examples/bars/bars.h $(LIBRARIES)
-	$(CC) $(CPPFLAGS) $(CFLAGS) -UNDEBUG $< examples/bars/bars.c -L$(BUILD) -lsophia-desktop -lsophia-9p -o $@
-$(BUILD)/r22_change_test: src/tests/r22_change_test.c src/tests/r22_bars_test.c src/tests/r22_session_test.c src/tests/shell_session_peer.h src/tests/shell_r22_bars.tsv examples/bars/bars.c examples/bars/bars.h $(LIBRARIES)
-	$(CC) $(CPPFLAGS) $(CFLAGS) -UNDEBUG $< examples/bars/bars.c -L$(BUILD) -lsophia-desktop -lsophia-9p -o $@
+$(BUILD)/sophia-bars-keys-c: $(BARS) $(BARS_HEADERS) $(LIBRARIES)
+	$(CC) $(CPPFLAGS) $(CFLAGS) -DBARS_KEYS $(BARS) -L$(BUILD) -lsophia-desktop -lsophia-9p $(LDFLAGS) $(LDLIBS) -o $@
+$(BUILD)/r22_bars_test: src/tests/r22_bars_test.c src/tests/r22_session_test.c src/tests/shell_session_peer.h src/tests/shell_r22_bars.tsv src/tests/shell_r22_line.tsv $(BARS_PARTS) $(BARS_HEADERS) $(LIBRARIES)
+	$(CC) $(CPPFLAGS) $(CFLAGS) -UNDEBUG $< $(BARS_PARTS) -L$(BUILD) -lsophia-desktop -lsophia-9p -o $@
+$(BUILD)/r22_change_test: src/tests/r22_change_test.c src/tests/r22_bars_test.c src/tests/r22_session_test.c src/tests/shell_session_peer.h src/tests/shell_r22_bars.tsv src/tests/shell_r22_line.tsv $(BARS_PARTS) $(BARS_HEADERS) $(LIBRARIES)
+	$(CC) $(CPPFLAGS) $(CFLAGS) -UNDEBUG $< $(BARS_PARTS) -L$(BUILD) -lsophia-desktop -lsophia-9p -o $@
 $(BUILD)/r22_sources_test: src/tests/r22_sources_test.c src/r22/sources.h $(LIBRARIES)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -UNDEBUG $< -L$(BUILD) -lsophia-desktop -lsophia-9p -o $@
 $(BUILD)/r22_session_test: src/tests/r22_session_test.c src/tests/shell_session_peer.h src/tests/shell_r22_objects.tsv $(LIBRARIES)

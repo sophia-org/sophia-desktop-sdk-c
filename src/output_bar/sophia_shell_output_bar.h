@@ -37,7 +37,8 @@ struct sophia_sf_negotiate sophia_ob_hello(int pointer);
  * and a sum with another number in it is no offer. */
 enum {
     SOPHIA_OB_WITH_POINTER = 1, /* TARGET_POINTER */
-    SOPHIA_OB_WITH_OPENINGS = 2 /* NAMED_OPENINGS: sophia_ob_openings */
+    SOPHIA_OB_WITH_OPENINGS = 2, /* NAMED_OPENINGS: sophia_ob_openings */
+    SOPHIA_OB_WITH_KEYS = 4      /* POPOUT_KEYS: sophia_ob_get_key */
 };
 struct sophia_sf_negotiate sophia_ob_hello_with(unsigned features);
 
@@ -143,6 +144,15 @@ int sophia_ob_may_ask(const struct sophia_ob *, uint64_t binding_generation);
  * filled in. An AllocationResult with this request id answers, unless the ticket is refused. */
 int sophia_ob_request(struct sophia_ob *, const struct sophia_sf_allocation_request *want,
                       uint64_t binding_generation, uint64_t *request_id, uint64_t *ticket);
+/* The same for a new popout that answers the opening with this event_id, so that it gets the
+ * keys as soon as it is shown. Needs SOPHIA_OB_WITH_OPENINGS and SOPHIA_OB_WITH_KEYS. Session
+ * gives them only if no other popout was asked for or released since, and in time. Otherwise it
+ * is a popout like any. ARGUMENT: that is not the last opening answered as consumed, or it was
+ * claimed already. BUSY is also that the answer is still on its way. */
+int sophia_ob_request_for_opening(struct sophia_ob *,
+                                  const struct sophia_sf_allocation_request *want,
+                                  uint64_t opening_event_id, uint64_t *request_id,
+                                  uint64_t *ticket);
 /* Is a popout's picture still with Session? Then release none and ask for none. */
 int sophia_ob_popout_busy(const struct sophia_ob *);
 
@@ -176,7 +186,8 @@ enum { /* flags of an area, each only if Limits grants it */
     SOPHIA_OB_STEPS_VERTICAL = 4,
     SOPHIA_OB_STEPS_HORIZONTAL = 8,
     SOPHIA_OB_DRAG_X = 16,
-    SOPHIA_OB_DRAG_Y = 32
+    SOPHIA_OB_DRAG_Y = 32,
+    SOPHIA_OB_TAKES_KEYS = 64 /* on a popout: a click there gives it the keys */
 };
 struct sophia_ob_area {
     struct sophia_sf_content_target target; /* surface 0 is the bar, and 1 the popout */
@@ -244,6 +255,57 @@ struct sophia_ob_pointer { /* 0 in what the kind does not have */
 int sophia_ob_get_pointer(const struct sophia_ob *, struct sophia_ob_pointer *out);
 /* Acknowledges every pointer record of one kind so far. Call until AGAIN. */
 int sophia_ob_ack(struct sophia_ob *, uint64_t *ticket);
+
+/* Keys, with SOPHIA_OB_WITH_KEYS. A popout gets them after a click on an area with
+ * SOPHIA_OB_TAKES_KEYS, or for an opening. Each frame with that popout must have such an area,
+ * or they go. They go too when another window gets the focus, and the popout stays. */
+
+/* Does the owner let a popout of this bar take the keys? Only then may an area have the flag.
+ * It does not change, also if Session stops giving them. Returns 1 or 0. */
+int sophia_ob_keys_granted(const struct sophia_ob *);
+/* Does this popout hold them, by every event that was received? Returns 1 or 0. */
+int sophia_ob_holds_keys(const struct sophia_ob *, uint64_t allocation_id);
+enum { /* event, as in the header */
+    SOPHIA_OB_EVENT_KEYS_BEGIN = 65,
+    SOPHIA_OB_EVENT_KEY = 66,
+    SOPHIA_OB_EVENT_KEYS_END = 67
+};
+enum { /* kind of a key */
+    SOPHIA_OB_KEY_TEXT = 1,
+    SOPHIA_OB_KEY_LEFT = 2,
+    SOPHIA_OB_KEY_RIGHT = 3,
+    SOPHIA_OB_KEY_HOME = 4,
+    SOPHIA_OB_KEY_END = 5,
+    SOPHIA_OB_KEY_BACKSPACE = 6,
+    SOPHIA_OB_KEY_DELETE = 7,
+    SOPHIA_OB_KEY_PREVIOUS = 8,
+    SOPHIA_OB_KEY_NEXT = 9,
+    SOPHIA_OB_KEY_PAGE_PREVIOUS = 10,
+    SOPHIA_OB_KEY_PAGE_NEXT = 11,
+    SOPHIA_OB_KEY_DELETE_TO_START = 14,
+    SOPHIA_OB_KEY_DELETE_TO_END = 15,
+    SOPHIA_OB_KEY_DELETE_WORD = 16,
+    SOPHIA_OB_KEY_ACCEPT = 17,
+    SOPHIA_OB_KEY_FIELD_NEXT = 18,
+    SOPHIA_OB_KEY_FIELD_PREVIOUS = 19
+};
+struct sophia_ob_key { /* 0 in what the event does not have */
+    uint16_t event;
+    uint16_t kind, repeat; /* KEY */
+    uint16_t reason;       /* KEYS_END: 6 is that another window got the focus */
+    uint64_t event_id, lease, sequence;
+    uint64_t allocation_id, target_id; /* KEYS_BEGIN. target_id 0: for an opening */
+    const char *text; /* KEY of kind TEXT: UTF-8, not terminated, until the event is consumed */
+    size_t text_bytes;
+};
+/* The event that sophia_ss_event gives now, if it is one of these. Returns 1 or 0. A KEY
+ * counts as taken from then on. 0 is also a KEY for a popout whose end was asked for: it is
+ * dropped and counts as taken, so call this for each event of these kinds. */
+int sophia_ob_get_key(struct sophia_ob *, struct sophia_ob_key *out);
+/* Acknowledges every KEY taken so far, and none that still waits. Call it in each pass before
+ * anything slow: after action_ack_timeout_ms Session takes the popout away. AGAIN: none is
+ * owed. */
+int sophia_ob_ack_keys(struct sophia_ob *, uint64_t *ticket);
 #ifdef __cplusplus
 }
 #endif

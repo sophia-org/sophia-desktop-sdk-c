@@ -43,6 +43,9 @@ static struct {
     uint8_t held[128], offer[16][128], opened[3][512];
     unsigned tone[3], frames[3];
     uint64_t candidate[3], popout;
+    uint64_t claimed;   /* by the last popout */
+    uint64_t key_lease, key_sequence; /* of the last ack */
+    unsigned key_acks, retired;
 } host;
 
 static void ended(struct rig *r)
@@ -62,8 +65,14 @@ static void offered(struct rig *r, const uint8_t *o)
     const unsigned w = (unsigned)peer_get(o + 120, 4), h = (unsigned)peer_get(o + 124, 4);
     const int is_popout = host.popout && alloc == host.popout;
     const unsigned source = is_popout || alloc == 0x61 ? 1 : 2;
-    same_picture(memory[source - 1], source, is_popout, is_popout ? 0 : host.tone[source - 1]++ % 4, w,
-                 h);
+    if (is_popout && bars.popout.has_line) { /* line_table checks these pictures */
+        static uint8_t want[BARS_POPOUT_WIDTH * BARS_POPOUT_HEIGHT * 4];
+        bars_paint(want, source, 1, 0, w, h);
+        line_paint(&bars.popout.line, want, w, h, 0x102040, 0xa0e0ff);
+        assert(w * h * 4 == sizeof want && !memcmp(memory[source - 1], want, sizeof want));
+    } else
+        same_picture(memory[source - 1], source, is_popout,
+                     is_popout ? 0 : host.tone[source - 1]++ % 4, w, h);
     host.offers++;
     memcpy(host.offer[peer_get(o + 40, 8)], o, 128);
     control(r, o, Q);
@@ -100,6 +109,9 @@ static void submitted(struct rig *r, const uint8_t *q)
         host.requests++;
         host.allocation = host.allocation ? host.allocation + 1 : 0x61;
         if (b == 2) {
+            struct sf_r22_allocation_request v;
+            assert(!sf_r22_request_decode(q, n, extensions & SF_R22_EXTENSIONS, &v));
+            host.claimed = v.opening_event_id;
             host.popout = host.allocation;
             assert(peer_get(q + 128, 8) == 0 && peer_get(q + 136, 4) == 1920 &&
                    peer_get(q + 140, 4) == 24);
@@ -118,7 +130,11 @@ static void submitted(struct rig *r, const uint8_t *q)
         b = (unsigned)peer_get(q + 88, 8) - 1;
         host.frames[b]++;
         host.candidate[b] = peer_get(q + 64, 8);
-        assert(peer_get(q + 32 + 16 + 64 + 4, 2) == 2); /* targets, in every scene */
+        /* Targets: two in every scene, and the line while its popout is there. */
+        assert(peer_get(q + 32 + 16 + 64 + 4, 2) ==
+               (bars.popout.has_line && peer_get(q + 32 + 16 + 64, 2) == 2 ? 3 : 2));
+        if (peer_get(q + 32 + 16 + 64 + 4, 2) == 3)
+            assert(peer_get(q + 32 + 16 + 72 + 2 * 96 + 2 * 48 + 44, 4) == SOPHIA_OB_TAKES_KEYS);
         outcome(r, q, 1);
         outcome(r, q, 2);
         if (peer_get(q + 44, 2) & 2)
@@ -134,6 +150,15 @@ static void submitted(struct rig *r, const uint8_t *q)
         host.lists++;
         assert(!sf_r21_openings_decode(q, n, SF_R21_OPENINGS, &list) && list.count == 1 &&
                list.entries[0].number == 1 && !strcmp(list.entries[0].name, "popout"));
+        return;
+    case SOPHIA_SF_RESOURCE_RETIRE: /* taken from a popout that left before it was shown */
+        host.retired++;
+        picture(r, host.offer[peer_get(q + 56, 8)], 0);
+        return;
+    case SF_R21_KEY_LEASE_ACK:
+        host.key_acks++;
+        host.key_lease = peer_get(q + 56, 8);
+        host.key_sequence = peer_get(q + 64, 8);
         return;
     case SOPHIA_SF_ACTION_ACK:
         host.acks++;
@@ -159,8 +184,8 @@ static void run(struct rig *r)
             offered(r, o);
         }
         if (host.submits != r->p.submits) {
-            uint8_t q[512];
-            memcpy(q, r->p.staged, 512);
+            uint8_t q[1024];
+            memcpy(q, r->p.staged, sizeof q);
             assert(r->p.submits == host.submits + 1);
             host.submits = r->p.submits;
             submitted(r, q);
@@ -282,16 +307,184 @@ static void trial(uint64_t mask, int end)
     extensions = 0;
 }
 
+/* The shared table of lines, by the editor and the painter alone. */
+static void line_table(void)
+{
+    static uint8_t pixels[400 * 240 * 4];
+    char row[512], steps[256], *at;
+    unsigned keys, count, caret, source, w, h, seen = 0;
+    uint64_t sum;
+    FILE *f = fopen("src/tests/shell_r22_line.tsv", "r");
+    assert(f);
+    while (fgets(row, sizeof row, f)) {
+        struct line v = {{0}, 0, 0, 0};
+        static const uint32_t back[] = {0x102040, 0x401020, 0x204010};
+        static const uint32_t front[] = {0xa0e0ff, 0xffa0e0, 0xe0ffa0};
+        if (*row == '#')
+            continue;
+        assert(sscanf(row, "%255[^\t] %u %u %u %u %u %u %" SCNx64, steps, &keys, &count, &caret,
+                      &source, &w, &h, &sum) == 8);
+        v.keys = (int)keys;
+        for (at = *steps == '-' ? NULL : strtok(steps, " "); at; at = strtok(NULL, " ")) {
+            char text[128];
+            size_t n = 0;
+            unsigned byte;
+            const struct line before = v;
+            const unsigned kind = (unsigned)strtoul(at, &at, 10);
+            int changed;
+            for (at++; *at; at += 2) {
+                assert(sscanf(at, "%2x", &byte) == 1);
+                text[n++] = (char)byte;
+            }
+            changed = line_edit(&v, kind, text, n);
+            assert(changed == (v.count != before.count || v.caret != before.caret));
+        }
+        assert(v.count == count && v.caret == caret);
+        bars_paint(pixels, source, 1, 0, w, h);
+        line_paint(&v, pixels, w, h, back[source - 1], front[source - 1]);
+        assert(fnv(pixels, (size_t)w * h * 4) == sum);
+        seen++;
+    }
+    fclose(f);
+    assert(seen > 12);
+}
+
+static void key(struct rig *r, uint64_t number, uint64_t sequence, unsigned kind, const char *text)
+{
+    struct sf_r21_key_event v = typed(number, ++host.event, sequence);
+    v.value.input.kind = (uint16_t)kind;
+    v.value.input.text = (struct sophia_sf_text){(const uint8_t *)text, strlen(text)};
+    tell_key(r, &v);
+}
+
+static void keys_begin(struct rig *r, uint64_t number, int clicked)
+{
+    struct sf_r21_key_event v = begin(number, ++host.event, host.popout, host.candidate[0]);
+    if (!clicked)
+        v.value.begin.target_id = v.value.begin.target_generation = 0;
+    tell_key(r, &v);
+}
+
+/* The line: a slow picture, the loss of the focus, a click and Accept. The Rust program goes
+ * through the same. */
+static void keys_trial(void)
+{
+    static const char want[] =
+        "r22 ready 1 1 1\nr22 ready 2 2 2\nr22 opening 1\nr22 popout 1\nr22 keys 1\n"
+        "r22 line 1 2 2\nr22 line 1 2 1\nr22 line 1 1 0\nr22 line 1 2 1\nr22 line 1 3 2\n"
+        "r22 keys 1 end 6\nr22 action 1 3\nr22 keys 1\nr22 line 1 3 3\nr22 accept 1 3\n"
+        "r22 action 1 2\nr22 popout 1\nr22 opening 1\n";
+    char lines[1024] = {0};
+    struct rig r;
+    struct sf_r21_key_event v;
+    FILE *log = tmpfile();
+    const int old = dup(2);
+    unsigned frames, offers, i;
+    memset(&host, 0, sizeof host);
+    extensions = SF_R21_OPENINGS | SF_R21_KEYS;
+    open_ready(&r);
+    assert(log && old >= 0 && !bars_start(&bars, &r.s, sources, 3));
+    program = 1;
+    fflush(stderr);
+    if (!getenv("SHOW"))
+        dup2(fileno(log), 2);
+    serve(&r, SOPHIA_SF_OUTPUTS, "outputs-5", 0x501);
+    serve(&r, BINDINGS, "bindings-2", 0x902);
+    say(&r, "say-outputs-5");
+    say(&r, "say-bindings-2");
+    host.submits = r.p.submits;
+    run(&r);
+    wish(&r, 1, 0);
+    run(&r);
+    assert(host.requests == 3 && host.claimed == 1 && bars.popout.allocation);
+    keys_begin(&r, 1, 0);
+    run(&r);
+    /* Session keeps the next picture, and each key is acknowledged all the same. */
+    host.hold = 1;
+    key(&r, 1, 1, 1, "h\xc3\xa9");
+    run(&r);
+    assert(host.key_lease == 1 && host.key_sequence == 1);
+    frames = host.frames[0];
+    offers = host.offers;
+    key(&r, 1, 2, 2, "");
+    run(&r);
+    key(&r, 1, 3, 6, "");
+    run(&r);
+    for (i = 4; i < 6; i++) {
+        key(&r, 1, i, 1, "a");
+        run(&r);
+        assert(host.key_sequence == i);
+    }
+    assert(host.key_acks == 5 && host.frames[0] == frames && host.offers == offers);
+    unhold(&r);
+    run(&r);
+    assert(host.frames[0] == frames + 2); /* that picture, and one with the rest */
+    /* Another window has the focus. The popout stays, with its line and no caret. */
+    v = let_go(1, ++host.event, 5);
+    tell_key(&r, &v);
+    run(&r);
+    assert(host.frames[0] == frames + 3 && bars.popout.allocation && !bars.popout.line.keys &&
+           bars.popout.line.count == 3);
+    {
+        uint8_t b[152] = {0};
+        px.session = &r.s;
+        place(b, 1, host.candidate[0], 3);
+        peer_put(b + 96, host.popout, 8);
+        peer_put(b + 136, ++host.event, 8);
+        peer_put(b + 144, 1, 2);
+        tell(&r, SOPHIA_SF_ACTION, b, sizeof b);
+    }
+    run(&r);
+    keys_begin(&r, 2, 1);
+    host.hold = 1;
+    key(&r, 2, 6, 5, "");
+    run(&r);
+    /* It leaves at once, though Session holds its next picture. What crosses is dropped. */
+    frames = host.frames[0];
+    key(&r, 2, 7, 17, "");
+    key(&r, 2, 8, 1, "x");
+    run(&r);
+    assert(host.key_lease == 2 && host.key_sequence == 8 && host.frames[0] == frames + 1);
+    assert(bars.popout.allocation);
+    unhold(&r);
+    run(&r);
+    assert(!bars.popout.allocation && host.frames[0] == frames + 1 && host.retired == 1);
+    v = let_go(2, ++host.event, 8);
+    tell_key(&r, &v);
+    /* A click claims nothing, and neither does an opening that closes the popout. */
+    press(&r, 1, 2);
+    run(&r);
+    assert(!host.claimed && bars.popout.allocation && !bars.popout.line.count);
+    wish(&r, 1, 0);
+    run(&r);
+    assert(!bars.popout.allocation && host.requests == 4);
+    fflush(stderr);
+    dup2(old, 2);
+    close(old);
+    rewind(log);
+    assert(getenv("SHOW") || fread(lines, 1, sizeof lines - 1, log) > 0);
+    fclose(log);
+    if (!getenv("SHOW") && strcmp(lines, want)) {
+        fprintf(stderr, "%s", lines);
+        assert(!"other lines");
+    }
+    rig_close(&r);
+    program = 0;
+    extensions = 0;
+}
+
 int main(void)
 {
     int end;
     load();
+    line_table();
     for (end = 0; end < 3; end++) {
         trial(0, end);
         trial(SF_R20_POINTER, end);
         trial(SF_R21_OPENINGS, end);
     }
-    puts("revision 22 bars: three masks, three ends of a popout passed");
+    keys_trial();
+    puts("revision 22 bars: a line, three masks, three ends of a popout passed");
     return 0;
 }
 #endif
